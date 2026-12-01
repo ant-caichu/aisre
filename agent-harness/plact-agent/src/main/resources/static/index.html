@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Plan-and-Execute Console · plact-agent</title>
+<style>
+  :root { --bg:#0f1420; --panel:#171e2e; --line:#232d44; --txt:#d7deeb; --dim:#8b95ad;
+          --plan:#b48cf2; --thought:#8b95ad; --action:#4da3ff; --observation:#f0a34e;
+          --answer:#5dd39e; --danger:#ff7b72; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.65 -apple-system,"PingFang SC",ui-monospace,Menlo,monospace; background:var(--bg); color:var(--txt); }
+  header { padding:14px 22px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  .chip { padding:2px 10px; border-radius:99px; font-size:12px; border:1px solid var(--line); color:var(--dim); }
+  .chip.AWAITING_APPROVAL { color:var(--plan); border-color:var(--plan); }
+  .chip.RUNNING { color:var(--action); border-color:var(--action); }
+  .chip.DONE { color:var(--answer); border-color:var(--answer); }
+  .chip.FAILED,.chip.REJECTED { color:var(--danger); border-color:var(--danger); }
+  main { display:flex; gap:16px; padding:16px 22px; align-items:flex-start; }
+  #left { flex:1; min-width:340px; } #right { flex:1.3; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; }
+  .card h2 { font-size:13px; margin:0 0 10px; color:var(--dim); font-weight:600; letter-spacing:.06em; }
+  textarea { width:100%; background:#101624; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; min-height:74px; resize:vertical; }
+  .btnrow { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  button { background:#26324a; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 14px; cursor:pointer; font:inherit; }
+  button:hover:not(:disabled) { border-color:var(--action); }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.primary { background:var(--action); color:#081018; font-weight:700; border-color:var(--action); }
+  button.warn { background:transparent; color:var(--danger); border-color:var(--danger); }
+  .step { border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:8px 0; background:#121826; }
+  .step .no { color:var(--plan); font-weight:700; margin-right:6px; }
+  .step .detail { color:var(--dim); font-size:12.5px; margin-top:2px; white-space:pre-wrap; }
+  .runstep { border-left:3px solid var(--plan); margin:10px 0; padding:6px 10px; background:#121826; border-radius:4px; }
+  .runstep .head { font-weight:700; color:var(--plan); }
+  .runstep .result { color:var(--answer); font-size:12.5px; margin-top:4px; white-space:pre-wrap; }
+  .ev { margin:4px 0; padding:5px 8px; border-left:2px solid var(--line); font-size:12.5px; border-radius:3px; }
+  .thought { color:var(--thought); font-style:italic; white-space:pre-wrap; max-height:9em; overflow:auto; }
+  .action { color:var(--action); } .action code { color:#bcd7f5; word-break:break-all; }
+  .observation { color:var(--observation); } .observation pre { margin:2px 0 0; white-space:pre-wrap; word-break:break-all; max-height:10em; overflow:auto; font:inherit; }
+  .answer { color:var(--answer); white-space:pre-wrap; }
+  .limit { color:var(--danger); }
+  #summary { color:var(--answer); white-space:pre-wrap; }
+  .hint { color:var(--dim); font-size:12px; }
+  .busy { opacity:.55; pointer-events:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Plan-and-Execute Console</h1>
+  <span class="hint" id="pid"></span>
+  <span class="chip" id="status">空闲</span>
+</header>
+<main>
+  <div id="left">
+    <div class="card" id="goalCard">
+      <h2>① 目标 → 计划</h2>
+      <textarea id="goal">给客户C001的每个已发货订单的收件人发一条到货提醒，发送前先查客户画像确认联系方式，最后告诉我现在几点</textarea>
+      <div class="btnrow">
+        <button class="primary" id="gen">生成计划</button>
+      </div>
+      <div class="hint" style="margin-top:8px">planner 无工具, 只产 JSON 计划; 生成约需 5-15s</div>
+    </div>
+    <div class="card" id="planCard" style="display:none">
+      <h2>② 审阅计划（人工批准环节）</h2>
+      <div id="steps"></div>
+      <div class="btnrow">
+        <button class="primary" id="approve">批准并执行 ▶</button>
+        <button id="revise">✎ 修订</button>
+        <button class="warn" id="reject">✕ 拒绝</button>
+      </div>
+    </div>
+    <div class="card" id="sumCard" style="display:none">
+      <h2>④ 最终汇总</h2>
+      <div id="summary"></div>
+    </div>
+  </div>
+  <div id="right">
+    <div class="card">
+      <h2>③ 执行直播（计划层 + 步内 ReAct 双层事件流）</h2>
+      <div id="run"><span class="hint">批准后: step_started → thought… → action → observation → step_finished，全部步骤后 summary</span></div>
+    </div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let planId = null, busy = false;
+
+function chip(s){ const c=$("status"); c.textContent=s; c.className="chip "+s; }
+function setBusy(b){ busy=b; document.querySelectorAll("button").forEach(x=>x.disabled=b); }
+function esc(t){ return t==null?"":String(t); }
+
+// ---- ① 生成 ----
+$("gen").onclick = async () => {
+  const goal = $("goal").value.trim(); if(!goal||busy) return;
+  setBusy(true); chip("生成中");
+  try{
+    const r = await fetch("/api/plans",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({goal})});
+    if(!r.ok) throw new Error("HTTP "+r.status+": "+(await r.text()).slice(0,200));
+    const d = await r.json(); planId=d.planId; render(d);
+  }catch(e){ chip("失败"); alert("生成计划失败: "+e.message); }
+  finally{ setBusy(false); }
+};
+
+function render(d){
+  $("pid").textContent = "plan: "+planId; chip(d.status);
+  $("steps").innerHTML = d.plan.steps.map(s =>
+    `<div class="step"><span class="no">步骤${s.id}</span><b>${esc(s.title)}</b><div class="detail">${esc(s.detail)}</div></div>`).join("");
+  $("planCard").style.display=""; $("sumCard").style.display="none"; $("summary").textContent="";
+  if(d.status!=="AWAITING_APPROVAL"){ $("approve").disabled=$("revise").disabled=$("reject").disabled=true; }
+  else { $("approve").disabled=$("revise").disabled=$("reject").disabled=busy; }
+}
+
+// ---- ② 修订/拒绝 ----
+$("revise").onclick = async () => {
+  const fb = prompt("给 planner 的修订意见:"); if(!fb||busy) return;
+  setBusy(true); chip("修订中");
+  try{
+    const r = await fetch(`/api/plans/${planId}/revise`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({feedback:fb})});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    render(await r.json());
+  }catch(e){ chip("错误"); alert("修订失败: "+e.message); }
+  finally{ setBusy(false); }
+};
+$("reject").onclick = async () => {
+  if(busy||!confirm("拒绝该计划?")) return;
+  try{
+    const r = await fetch(`/api/plans/${planId}/reject`,{method:"POST"});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    render(await r.json()); $("approve").disabled=true;
+  }catch(e){ alert("拒绝失败: "+e.message); }
+};
+
+// ---- ③ 批准 + SSE 直播 ----
+let cur=null, thoughtEl=null, answerEl=null;
+const run=()=>$("run");
+function ev(cls,html){ const d=document.createElement("div"); d.className="ev "+cls; d.innerHTML=html; (cur||run()).appendChild(d); run().parentElement.scrollTop=1e9; return d; }
+
+$("approve").onclick = async () => {
+  if(busy) return; setBusy(true); cur=null; run().innerHTML="";
+  try{
+    const res = await fetch(`/api/plans/${planId}/approve`,{method:"POST"});
+    if(!res.ok) throw new Error("HTTP "+res.status+": "+(await res.text()).slice(0,200));
+    const rd=res.body.getReader(), dec=new TextDecoder(); let buf="";
+    while(true){ const {done,value}=await rd.read(); if(done) break;
+      buf+=dec.decode(value,{stream:true}); let i;
+      while((i=buf.indexOf("\n\n"))>=0){ const chunk=buf.slice(0,i); buf=buf.slice(i+2);
+        let name="message",data=null;
+        for(const line of chunk.split("\n")){
+          if(line.startsWith("event:")) name=line.slice(6).trim();
+          else if(line.startsWith("data:")){ try{data=JSON.parse(line.slice(5).trim());}catch(e){console.warn(line);} }
+        }
+        if(data) onEvent(name,data);
+      }
+    }
+  }catch(e){ ev("limit","请求失败: "+esc(e.message)); }
+  finally{ setBusy(false); }
+};
+
+function onEvent(name,d){
+  switch(name){
+    case "plan": chip("RUNNING"); break;
+    case "step_started":
+      thoughtEl=answerEl=null;
+      const box=document.createElement("div"); box.className="runstep";
+      box.innerHTML=`<div class="head">▶ 步骤${d.stepId} · ${esc(d.text)}</div>`;
+      run().appendChild(box); cur=box; break;
+    case "thought":
+      if(!thoughtEl) thoughtEl=ev("thought","💭 ");
+      thoughtEl.appendChild(document.createTextNode(d.text||"")); break;
+    case "action":
+      if(d.type==="TOOL_CALL_END") ev("action",`🔧 <b>Action</b> 「${esc(d.toolName)}」<code>${esc(d.toolArgs)}</code>`);
+      break;
+    case "observation":
+      const o=ev("observation",`👁 <b>Observation</b> 「${esc(d.toolName)}」 <b>${esc(d.resultState)}</b>`);
+      const p=document.createElement("pre"); p.textContent=d.text; o.appendChild(p); break;
+    case "answer":
+      if(!answerEl) answerEl=ev("answer","📝 ");
+      answerEl.appendChild(document.createTextNode(d.text||"")); break;
+    case "step_finished":
+      const r=document.createElement("div"); r.className="result"; r.textContent="✔ 步骤小结: "+(d.text||"(空)"); cur&&cur.appendChild(r);
+      cur=null; break;
+    case "summary":
+      $("sumCard").style.display=""; $("summary").textContent=d.text; chip("DONE"); break;
+    case "limit": ev("limit","⛔ "+esc(d.text)); break;
+    case "error": ev("limit","⚠ "+esc(d.text)); chip("FAILED"); break;
+    case "done": chip("DONE"); break;
+  }
+}
+</script>
+</body>
+</html>

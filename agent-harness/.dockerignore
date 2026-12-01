@@ -1,0 +1,11 @@
+.git
+.gitignore
+.idea
+.dsh
+.superpowers
+data
+docs
+**/target
+*.log
+.env
+.env.local

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multi-Agent Collaboration · agent-harness</title>
+<style>
+  :root { --bg:#0f1420; --panel:#171e2e; --line:#232d44; --txt:#d7deeb; --dim:#8b95ad;
+          --main:#b48cf2; --searcher:#4da3ff; --writer:#5dd39e; --reviewer:#f0a34e;
+          --thought:#8b95ad; --danger:#ff7b72; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.6 -apple-system,"PingFang SC",ui-monospace,Menlo,monospace; background:var(--bg); color:var(--txt); }
+  header { padding:12px 18px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0; }
+  .sid { color:var(--dim); font-size:12px; }
+  #stages { display:flex; gap:4px; margin-left:auto; font-size:12px; }
+  .stg { padding:3px 10px; border-radius:99px; border:1px solid var(--line); color:var(--dim); }
+  .stg.on { color:#081018; background:var(--main); border-color:var(--main); font-weight:700; }
+  #topbar { display:flex; gap:10px; padding:12px 18px; }
+  #goal { flex:1; background:var(--panel); color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; }
+  button { background:var(--main); color:#0b0714; font-weight:700; border:0; border-radius:8px; padding:10px 18px; cursor:pointer; font:inherit; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  main { display:flex; gap:14px; padding:0 18px 18px; align-items:stretch; }
+  #lanes { flex:1.6; display:flex; gap:10px; overflow-x:auto; min-width:0; }
+  .lane { flex:1; min-width:230px; background:var(--panel); border:1px solid var(--line); border-radius:10px; display:flex; flex-direction:column; max-height:74vh; }
+  .lane#lane-main { flex:1.4; }
+  .lane header { border-bottom:1px solid var(--line); padding:8px 12px; display:flex; align-items:center; gap:8px; }
+  .dot { width:8px; height:8px; border-radius:99px; background:#333c52; }
+  .lane.working .dot { animation:pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity:.3; } }
+  .lane b { font-size:13px; }
+  .lane .status { margin-left:auto; font-size:11px; color:var(--dim); }
+  .lbody { overflow-y:auto; padding:8px; flex:1; }
+  .lane[data-a=main]{--lc:var(--main);} .lane[data-a=searcher]{--lc:var(--searcher);}
+  .lane[data-a=writer]{--lc:var(--writer);} .lane[data-a=reviewer]{--lc:var(--reviewer);}
+  .lane header { border-left:3px solid var(--lc); }
+  .e { margin:4px 0; padding:6px 8px; font-size:12.3px; border-radius:5px; background:#101624; border-left:2px solid var(--line); }
+  .e.thought { color:var(--thought); font-style:italic; white-space:pre-wrap; max-height:8em; overflow:auto; }
+  .e.action { color:var(--searcher); } .e.action code { display:block; color:#9fb8d8; word-break:break-all; max-height:6em; overflow:auto; white-space:pre-wrap; }
+  .e.observation { color:var(--reviewer); } .e.observation pre { margin:2px 0 0; white-space:pre-wrap; word-break:break-all; max-height:9em; overflow:auto; font:inherit; }
+  .e.answer { color:var(--writer); white-space:pre-wrap; max-height:12em; overflow:auto; }
+  .e.round { color:var(--main); font-weight:700; background:none; border-left:none; padding:2px 4px; }
+  .e.deliver { color:var(--main); }
+  .e.limit { color:var(--danger); }
+  #side { flex:1; min-width:300px; display:flex; flex-direction:column; gap:10px; }
+  #preview { flex:1; background:#fff; border-radius:10px; border:1px solid var(--line); width:100%; min-height:52vh; }
+  .links { display:flex; gap:10px; }
+  .links a { color:var(--searcher); font-size:13px; text-decoration:none; border:1px solid var(--line); padding:6px 12px; border-radius:8px; }
+  .hint { color:var(--dim); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Multi-Agent 协作直播</h1>
+  <span class="sid" id="sid"></span>
+  <div id="stages">
+    <span class="stg" data-s="意图">① 意图识别</span><span class="stg" data-s="搜索">② 搜索</span>
+    <span class="stg" data-s="写作">③ 写作</span><span class="stg" data-s="审查">④ 审查</span>
+    <span class="stg" data-s="HTML">⑤ HTML 交付</span>
+  </div>
+</header>
+<div id="topbar">
+  <textarea id="goal" rows="2">写一份关于“多智能体协作在软件工程中的最新进展”的简报, 要有数据点和出处</textarea>
+  <button id="go">▶ 启动协作</button>
+</div>
+<main>
+  <div id="lanes">
+    <div class="lane" id="lane-main" data-a="main"><header><span class="dot"></span><b>Coordinator 主代理</b><span class="status">空闲</span></header><div class="lbody"></div></div>
+    <div class="lane" id="lane-searcher" data-a="searcher"><header><span class="dot"></span><b>Searcher 检索</b><span class="status">待命</span></header><div class="lbody"></div></div>
+    <div class="lane" id="lane-writer" data-a="writer"><header><span class="dot"></span><b>Writer 写作</b><span class="status">待命</span></header><div class="lbody"></div></div>
+    <div class="lane" id="lane-reviewer" data-a="reviewer"><header><span class="dot"></span><b>Reviewer 审查</b><span class="status">待命</span></header><div class="lbody"></div></div>
+  </div>
+  <div id="side">
+    <span class="hint">右侧为最终 HTML 报告实时预览(main 泳道的正文流出时即渲染)</span>
+    <iframe id="preview" srcdoc="<body style='font:14px sans-serif;color:#888;display:flex;align-items:center;justify-content:center;height:90vh'>报告预览将在此实时渲染</body>"></iframe>
+    <div class="links"><a id="openRep" target="_blank" style="display:none">新窗口打开报告 ↗</a><span class="hint" id="repNote"></span></div>
+  </div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let sessionId=sessionStorage.getItem("ma-session");
+if(!sessionId){ sessionId="ma-"+(crypto.randomUUID?crypto.randomUUID().slice(0,8):Math.random().toString(36).slice(2,10)); sessionStorage.setItem("ma-session",sessionId);}
+$("sid").textContent="session: "+sessionId;
+let mainText="", busy=false;
+
+function laneOf(a){ return $("lane-"+(a==="main"?"main":a)) || $("lane-main"); }
+function work(a,on){ const l=laneOf(a); l.classList.toggle("working",on); l.querySelector(".status").textContent=on?"工作中":(a==="main"?"空闲":"待命"); }
+function stage(name){ document.querySelectorAll(".stg").forEach(s=>{ if(s.dataset.s===name) s.classList.add("on"); }); }
+function push(a,cls,html,text){ const l=laneOf(a); const d=document.createElement("div"); d.className="e "+cls;
+  if(html!=null) d.innerHTML=html; else d.textContent=text;
+  const b=l.querySelector(".lbody"); b.appendChild(d); b.scrollTop=1e9; return d; }
+let curThought=null;
+function thought(a,t){ if(!curThought||curThought.dataset.lane!==a){ curThought=push(a,"thought",""); curThought.dataset.lane=a; } curThought.appendChild(document.createTextNode(t||"")); curThought.scrollTop=1e9; }
+let curAns={};
+function answer(a,t){ if(!curAns[a]){ curAns[a]=push(a,"answer",""); } curAns[a].appendChild(document.createTextNode(t||"")); curAns[a].scrollTop=1e9;
+  if(a==="main"){ mainText+=t||""; livePreview(); } }
+let pvTimer=null;
+function livePreview(){ clearTimeout(pvTimer); pvTimer=setTimeout(()=>{ if(/<(!DOCTYPE|html)/i.test(mainText)) $("preview").srcdoc=mainText; },300); }
+
+function onEvent(name,d){
+  const a=d.agent||"main";
+  if(name==="round_start"&&a==="main"){ work("main",true); stage("意图"); push("main","round","—— 第 "+d.round+" 轮思考 ——"); curThought=null; curAns={}; return; }
+  if(name==="spawn"){ work(d.agent,true); stage(d.agent==="searcher"?"搜索":d.agent==="writer"?"写作":"审查"); push(d.agent,"deliver","🟢 上线: "+ (d.label||d.agent)); return; }
+  if(name==="thought"){ thought(a,d.text); return; }
+  if(name==="answer"){ answer(a,d.text); return; }
+  if(name==="action"){
+    if(d.phase==="DISPATCH"&&d.type==="TOOL_CALL_END"){
+      const to=(d.toolArgs||"").replace(/&/g,"&amp;").replace(/</g,"&lt;");
+      push(a,"action","📌 派发 → <b>"+(d.toolName||"")+"</b><code>"+to+"</code>");
+      if(d.toolName==="call_writer") stage("写作");
+      if(d.toolName==="call_reviewer") stage("审查");
+    } else if(d.toolName){
+      push(a,"action","🔧 "+esc(d.toolName)+"<code>"+esc(d.toolArgs||"")+"</code>");
+    } return; }
+  if(name==="deliver"){ push(a,"deliver","📦 交付稿: "+esc((d.text||"").slice(0,400))+((d.text||"").length>400?"…":"")); return; }
+  if(name==="observation"){
+    const pre=document.createElement("pre");
+    const box=push(a,"observation","👁 "+esc(d.toolName||"")+" <b>"+esc(d.resultState||"")+"</b>");
+    pre.textContent=(d.text||"").slice(0,1500)+((d.text||"").length>1500?"…":""); box.appendChild(pre);
+    if(a==="main"&&d.toolName==="call_reviewer"&&/REVISE/.test(d.text||"")) { stage("写作"); work("writer",true); }
+    return; }
+  if(name==="result"){ stage("HTML"); $("preview").srcdoc=d.text; mainText=d.text;
+    $("openRep").style.display=""; $("openRep").href="/api/multi/report/"+sessionId;
+    $("repNote").textContent="已存: /api/multi/report/"+sessionId; work("main",false); return; }
+  if(name==="limit"){ push("main","limit","⛔ "+esc(d.text)); return; }
+  if(name==="error"){ push("main","limit","⚠ "+esc(d.text)); return; }
+  if(name==="done"){ ["searcher","writer","reviewer"].forEach(x=>work(x,false)); work("main",false); return; }
+}
+function esc(s){ return (s==null?"":String(s)).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+
+$("go").onclick=async()=>{
+  if(busy) return; busy=true; $("go").disabled=true; mainText=""; curAns={}; curThought=null;
+  document.querySelectorAll(".stg").forEach(s=>s.classList.remove("on"));
+  document.querySelectorAll(".lbody").forEach(b=>b.innerHTML="");
+  try{
+    const res=await fetch("/api/multi/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId,goal:$("goal").value})});
+    if(!res.ok) throw new Error("HTTP "+res.status+": "+(await res.text()).slice(0,200));
+    const rd=res.body.getReader(),dec=new TextDecoder(); let buf="";
+    for(;;){ const {done,value}=await rd.read(); if(done) break;
+      buf+=dec.decode(value,{stream:true}); let i;
+      while((i=buf.indexOf("\n\n"))>=0){ const c=buf.slice(0,i); buf=buf.slice(i+2);
+        let name="message",data=null;
+        for(const line of c.split("\n")){
+          if(line.startsWith("event:")) name=line.slice(6).trim();
+          else if(line.startsWith("data:")){ try{data=JSON.parse(line.slice(5).trim());}catch(e){console.warn(c);} }
+        }
+        if(data) onEvent(name,data);
+      }
+    }
+  }catch(e){ push("main","limit","❌ "+e.message); }
+  finally{ busy=false; $("go").disabled=false; }
+};
+</script>
+</body>
+</html>

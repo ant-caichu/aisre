@@ -1,0 +1,43 @@
+server:
+  port: 8882
+
+spring:
+  application:
+    name: plact-agent
+
+agentscope:
+  dashscope:
+    # 与 react-agent 不同, 本模块强制走环境变量注入(不写默认值): 演示"执行有副作用的工具前先人工批准",
+    # 配置面本身也应遵循最小泄漏原则
+    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    model-name: qwen-plus
+    stream: true
+    enable-thinking: true
+  agent:
+    # planner / executor 两个 agent 由 PlactConfiguration 手工装配
+    enabled: false
+
+plact:
+  # 每一步内部微型 ReAct 的循环上限
+  # (键名与 PlactProperties.maxStepInters 对齐; 该名字若属笔误待确认后全局统一改回)
+  max-step-inters: 8
+  # executor/planner 会话槽位状态目录(与 react-agent 同机制)
+  state-dir: ./data/sessions
+  # 计划审计快照落盘目录
+  plan-dir: ./data/plans
+  planner-prompt: >
+    你是任务规划专家(Planner)。收到用户目标后, 产出一份可交由执行器逐步完成的结构化计划。
+    可用工具列表(供你了解执行器能力, 你自己不调用): current_time(查时间)、find_orders(按客户ID查订单)、
+    query_logistics(按运单号查物流)、customer_profile(查客户画像)、send_notification(给订单收件人发通知, 有副作用)。
+    输出要求: 只输出一个 JSON 对象, 形如
+    {"steps":[{"id":1,"title":"简短步骤名","detail":"该步骤要让执行器做什么, 写清楚用哪个工具、参数从哪来"}]}
+    步骤数 2-6 个, 按依赖顺序排列; 涉及 send_notification 这类有副作用的动作时, 把它单独列为一步并在 detail 里写明前置条件。
+    禁止输出 JSON 以外的任何文字(可以包在 ```json 代码块中)。
+  executor-prompt: >
+    你是执行器(Executor)。你会收到: 总目标、完整计划、以及"当前只执行第 k 步"的指令。
+    严格只完成当前步骤, 需要信息就调用工具; 不要越权执行其他步骤, 尤其不要在指令未要求时调用 send_notification。
+    本步骤完成后, 用一段中文总结你做了什么、拿到的关键结果(带具体数据), 这段总结会作为观察结果供后续步骤使用。
+
+logging:
+  level:
+    com.example.plact: INFO

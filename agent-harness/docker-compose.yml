@@ -1,0 +1,69 @@
+# A2A 双 agent 本地容器编排。
+#
+#   docker compose build
+#   docker compose up -d
+#   docker compose ps
+#   docker compose down
+#
+# 默认走 well-known 发现（确定性最好）；要用 Nacos 发现：
+#   A2A_NACOS_ENABLED=true A2A_CLIENT_DISCOVERY_MODE=nacos docker compose up -d
+# 前提是 Nacos 里没有旧的 order-specialist@0.1.0 卡片（旧卡片 url 是 127.0.0.1），
+# 详见根 README 的 Docker 章节。
+name: a2a-demo
+
+services:
+  a2a-server-agent:
+    image: a2a-server-agent:0.1.0-SNAPSHOT
+    build:
+      context: .
+      target: server
+    ports:
+      - "127.0.0.1:${A2A_SERVER_PORT:-8886}:8886"
+    environment:
+      # 容器内必须监听 0.0.0.0；卡片 url 用 compose 网络里的服务名，
+      # 客户端会按卡片 url 建 transport，所以不能用 127.0.0.1。
+      SERVER_ADDRESS: 0.0.0.0
+      AGENTSCOPE_A2A_SERVER_CARD_URL: http://a2a-server-agent:8886
+      # 默认关掉 Nacos 注册，保证开箱即用；要开就设 A2A_NACOS_ENABLED=true。
+      A2A_NACOS_ENABLED: ${A2A_NACOS_ENABLED:-false}
+      NACOS_SERVER_ADDR: ${NACOS_SERVER_ADDR:-host.docker.internal:8848}
+      NACOS_NAMESPACE: ${NACOS_NAMESPACE:-public}
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      # 容器内注册的 JSON-RPC 端点地址（Nacos 模式生效）。
+      NACOS_A2A_AGENT_JSONRPC_HOST: a2a-server-agent
+      NACOS_A2A_AGENT_JSONRPC_PORT: "8886"
+    # DASHSCOPE_API_KEY / NACOS_PASSWORD 等密钥放 .env（可选，不存在也不报错）。
+    env_file:
+      - path: .env
+        required: false
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - a2a
+
+  a2a-client-agent:
+    image: a2a-client-agent:0.1.0-SNAPSHOT
+    build:
+      context: .
+      target: client
+    ports:
+      - "127.0.0.1:${A2A_CLIENT_PORT:-8887}:8887"
+    environment:
+      A2A_SERVER_BASE_URL: http://a2a-server-agent:8886
+      A2A_CLIENT_DISCOVERY_MODE: ${A2A_CLIENT_DISCOVERY_MODE:-well-known}
+      NACOS_SERVER_ADDR: ${NACOS_SERVER_ADDR:-host.docker.internal:8848}
+      NACOS_NAMESPACE: ${NACOS_NAMESPACE:-public}
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+    env_file:
+      - path: .env
+        required: false
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      a2a-server-agent:
+        condition: service_healthy
+    networks:
+      - a2a
+
+networks:
+  a2a: {}

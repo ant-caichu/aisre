@@ -1,0 +1,56 @@
+server:
+  port: 8888
+
+spring:
+  application:
+    name: long-task-agent
+
+agentscope:
+  dashscope:
+    # key 只从环境变量注入，严禁写死在这里或提交到仓库
+    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    model-name: ${LONG_TASK_MODEL:qwen-plus}
+    stream: true
+    # 若思考流与工具调用冲突（qwen + thinking 的已知问题），置 false 降级
+    enable-thinking: true
+  agent:
+    # 关闭 starter 的默认 agent 自动装配，由 LongTaskAgentConfiguration 手工装配
+    enabled: false
+
+long-task-agent:
+  # AgentState 落盘目录：按 (userId, sessionId) 分槽；与 workspace 分离是框架刻意设计
+  state-dir: ./data/state
+  # workspace：AGENTS.md / plans / artifacts / reports / memory 都在这里
+  workspace-dir: ./data/workspace
+  plan-dir: plans
+  max-iters: 30
+  max-retries: 2
+  # 每次运行的模型调用预算（middleware 护栏）
+  model-call-budget: 40
+  # 慢工具模拟耗时（秒），设为 0 可在本地快速跑通
+  stage-delay-seconds: ${LONG_TASK_STAGE_DELAY_SECONDS:8}
+  # 演示阈值故意调低，便于在几十条消息内看到压缩
+  compaction-trigger-messages: 16
+  compaction-keep-messages: 4
+  # 单条工具结果超过 6K 字符就落盘，上下文里留 read_file 指针
+  eviction-max-chars: 6000
+  otel-enabled: true
+  otel-console-enabled: true
+  # 默认不往 collector 外发；需要 OTLP 时置 true 并启动 otel-collector(4318)
+  otel-export-enabled: ${LONG_TASK_OTEL_EXPORT_ENABLED:false}
+  otel-endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+  otel-service-name: long-task-agent
+  sys-prompt: >
+    你是长耗时任务的数据分析师，工作区里有 AGENTS.md、checkpoint 目录和报告目录。
+    处理多阶段任务时：
+    1) 先进入 Plan Mode 做只读调研（inspect_dataset / check_progress），用 plan_write
+       把 Markdown 计划写到 plans/PLAN.md，然后调用 plan_exit 等待人工批准；
+       批准前禁止执行任何写操作。
+    2) 批准后按 clean → metrics → insights → draft 逐阶段调用 run_analysis_stage；
+       每次先 check_progress，已完成的阶段不要重复执行（工具会幂等跳过）。
+    3) 发布报告必须调用 publish_report，该工具会触发人工确认。
+    4) 每完成一个阶段用一两句话汇报 checkpoint 和下一步；不要编造数据，以工具输出为准。
+
+logging:
+  level:
+    com.example.longtask: INFO

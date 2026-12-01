@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>long-task-agent · 长耗时任务质量保障</title>
+  <style>
+    :root {
+      --bg: #0f1419; --panel: #171d24; --border: #2a333d; --text: #d7dee7;
+      --muted: #8b98a8; --accent: #4dabf7; --ok: #51cf66; --warn: #ffd43b; --bad: #ff6b6b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text);
+      font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    header { padding: 18px 24px; border-bottom: 1px solid var(--border); }
+    header h1 { margin: 0 0 4px; font-size: 18px; }
+    header p { margin: 0; color: var(--muted); font-size: 13px; }
+    main { padding: 18px 24px 40px; max-width: 1400px; margin: 0 auto; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input, textarea, button { font: inherit; color: var(--text); }
+    input, textarea { background: #0b1015; border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; }
+    input:focus, textarea:focus { outline: 1px solid var(--accent); }
+    textarea { width: 100%; min-height: 76px; resize: vertical; }
+    button { background: #1d2732; border: 1px solid var(--border); border-radius: 8px;
+      padding: 9px 14px; cursor: pointer; }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    button.primary { background: #143a5a; border-color: #2f6f9f; }
+    button.ok { background: #173d22; border-color: #2f7a3f; }
+    button.bad { background: #441d1d; border-color: #8a3a3a; }
+    .controls { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .controls label { color: var(--muted); font-size: 12px; display: block; margin-bottom: 4px; }
+    .grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); gap: 16px; margin-top: 16px; }
+    @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; min-width: 0; }
+    .panel h2 { margin: 0 0 10px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+    .panel h2:not(:first-child) { margin-top: 18px; }
+    #timeline { display: flex; flex-direction: column; gap: 8px; max-height: 68vh; overflow: auto; }
+    .event { border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; background: #11171d; }
+    .event .meta { display: flex; gap: 8px; align-items: center; margin-bottom: 4px;
+      font: 11px var(--mono); color: var(--muted); text-transform: uppercase; }
+    .event pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 12.5px var(--mono); }
+    .event.thought { border-left: 3px solid #6c5ce7; }
+    .event.action { border-left: 3px solid var(--accent); }
+    .event.observation { border-left: 3px solid var(--ok); }
+    .event.answer { border-left: 3px solid #b197fc; }
+    .event.confirm { border-left: 3px solid var(--warn); background: #1c1a10; }
+    .event.error { border-left: 3px solid var(--bad); background: #1e1212; }
+    .event .state-denied { color: var(--bad); }
+    .toolcall { margin-top: 6px; padding: 7px; border: 1px dashed var(--border); border-radius: 6px; }
+    .toolcall code { color: var(--warn); }
+    pre#plan, pre#status { margin: 0; max-height: 34vh; overflow: auto; white-space: pre-wrap;
+      word-break: break-word; font: 12px var(--mono); color: #c7d2df; }
+    .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+    .pill { font: 11px var(--mono); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; color: var(--muted); }
+  </style>
+</head>
+<body>
+<header>
+  <h1>long-task-agent · 长耗时任务质量保障</h1>
+  <p>Plan Mode 只读规划 → HITL 审批 → 慢工具分阶段执行（幂等 checkpoint）→ 中断/重启续跑 → 发布二次审批</p>
+</header>
+<main>
+  <section class="controls">
+    <div class="row">
+      <div><label for="sessionId">Session ID</label><input id="sessionId" size="22"/></div>
+      <div><label for="userId">User ID</label><input id="userId" size="14" value="alice"/></div>
+      <div style="flex:1"></div>
+      <div><label>&nbsp;</label><button id="refresh">刷新状态</button></div>
+      <div><label>&nbsp;</label><button id="interrupt" class="bad">中断</button></div>
+    </div>
+    <div style="margin-top:12px">
+      <label for="message">任务</label>
+      <textarea id="message">分析 sales-2026-q3 并生成季度报告</textarea>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="start" class="primary">开始任务（先规划）</button>
+      <button id="continue">继续未完成的任务</button>
+      <span id="runState" class="pill">idle</span>
+      <span class="hint">重启服务后用同一个 Session ID 点“刷新状态”，再点“继续未完成的任务”即可续跑。</span>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="panel">
+      <h2>事件流</h2>
+      <div id="timeline"></div>
+    </div>
+    <div class="panel">
+      <h2>计划（plans/PLAN.md）</h2>
+      <pre id="plan">（尚未生成）</pre>
+      <h2>会话状态（AgentState 快照）</h2>
+      <pre id="status">（尚未加载）</pre>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const timeline = $('timeline');
+  const planEl = $('plan');
+  const statusEl = $('status');
+  const runState = $('runState');
+
+  const savedSession = localStorage.getItem('lt.sessionId');
+  const sessionId = savedSession || ('lt-' + Math.random().toString(36).slice(2, 10));
+  localStorage.setItem('lt.sessionId', sessionId);
+  $('sessionId').value = sessionId;
+
+  let running = false;
+
+  function setRunning(v) {
+    running = v;
+    runState.textContent = v ? 'running…' : 'idle';
+    for (const id of ['start', 'continue', 'interrupt', 'refresh']) $(id).disabled = v;
+  }
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function addEvent(kind, meta, text) {
+    const box = el('div', 'event ' + kind);
+    if (meta) box.appendChild(el('div', 'meta', meta));
+    const pre = el('pre', null, text == null ? '' : String(text));
+    box.appendChild(pre);
+    timeline.appendChild(box);
+    timeline.scrollTop = timeline.scrollHeight;
+    return box;
+  }
+
+  function extractPlan(argsText) {
+    if (!argsText) return null;
+    try {
+      const obj = JSON.parse(argsText);
+      return typeof obj.content === 'string' ? obj.content : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function addConfirmCard(payload) {
+    const box = el('div', 'event confirm');
+    box.appendChild(el('div', 'meta', 'HITL · 等待人工确认'));
+    box.appendChild(el('pre', null, payload.data || '需要确认'));
+    const calls = payload.toolCalls || [];
+    for (const call of calls) {
+      const card = el('div', 'toolcall');
+      const title = el('div');
+      title.appendChild(el('code', null, call.name));
+      if (call.id) title.appendChild(el('span', 'pill', call.id));
+      card.appendChild(title);
+      card.appendChild(el('pre', null, JSON.stringify(call.input || {}, null, 2)));
+      box.appendChild(card);
+    }
+    const row = el('div', 'row');
+    row.style.marginTop = '8px';
+    const approve = el('button', 'ok', '批准并继续');
+    const deny = el('button', 'bad', '拒绝');
+    approve.onclick = () => { row.remove(); submitConfirm(true); };
+    deny.onclick = () => { row.remove(); submitConfirm(false); };
+    row.appendChild(approve);
+    row.appendChild(deny);
+    box.appendChild(row);
+    timeline.appendChild(box);
+    timeline.scrollTop = timeline.scrollHeight;
+  }
+
+  function render(eventName, p) {
+    const type = p.type || eventName;
+    switch (eventName) {
+      case 'start': addEvent('', 'start', 'session ' + (p.sessionId || sessionId)); break;
+      case 'round_start': addEvent('thought', 'round ' + (p.round || '?'), '模型开始新一轮推理'); break;
+      case 'thought': addEvent('thought', 'thought', p.data); break;
+      case 'action': {
+        const plan = extractPlan(p.data);
+        if (plan) planEl.textContent = plan;
+        addEvent('action', 'action · ' + (p.tool || ''), p.data || (p.toolCallId || ''));
+        break;
+      }
+      case 'observation': {
+        const state = p.state || '';
+        const box = addEvent('observation', 'observation · ' + (p.tool || '') + ' · ' + state, p.data);
+        if (state.indexOf('DENIED') >= 0) box.querySelector('pre').classList.add('state-denied');
+        break;
+      }
+      case 'answer': addEvent('answer', 'answer', p.data); break;
+      case 'result': addEvent('answer', 'final', p.data); break;
+      case 'confirm_required': addConfirmCard(p); break;
+      case 'confirm_result': addEvent('confirm', 'confirm result', p.data); break;
+      case 'limit': addEvent('error', 'max iters', p.data); break;
+      case 'stop': addEvent('', 'stop', p.data); break;
+      case 'all_tools_denied': addEvent('error', 'all tools denied', p.data); break;
+      case 'done': addEvent('', 'done', '本次运行结束（状态已落盘）'); break;
+      case 'error': addEvent('error', 'error', p.data); break;
+      default: if (type !== 'AGENT_END') addEvent('', eventName, JSON.stringify(p)); break;
+    }
+  }
+
+  function handleChunk(raw) {
+    let event = 'message';
+    const dataLines = [];
+    for (const rawLine of raw.split('\n')) {
+      const line = rawLine.replace(/\r$/, '');
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
+    }
+    if (!dataLines.length) return;
+    let payload;
+    try { payload = JSON.parse(dataLines.join('\n')); } catch (_) { return; }
+    render(event, payload);
+  }
+
+  async function stream(url, body, label) {
+    if (running) return;
+    setRunning(true);
+    addEvent('', label, 'POST ' + url);
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!resp.ok || !resp.body) {
+        addEvent('error', 'http ' + resp.status, await resp.text());
+        return;
+      }
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf('\n\n')) >= 0) {
+          const raw = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          handleChunk(raw);
+        }
+      }
+      if (buf.trim()) handleChunk(buf);
+    } catch (err) {
+      addEvent('error', 'network', String(err && err.message ? err.message : err));
+    } finally {
+      setRunning(false);
+      refreshStatus();
+    }
+  }
+
+  function ids() {
+    return { sessionId: $('sessionId').value.trim(), userId: $('userId').value.trim() || 'demo-user' };
+  }
+
+  async function refreshStatus() {
+    const { sessionId: sid, userId: uid } = ids();
+    if (!sid) return;
+    try {
+      const resp = await fetch('/api/sessions/' + encodeURIComponent(sid) + '?userId=' + encodeURIComponent(uid));
+      if (!resp.ok) { statusEl.textContent = 'HTTP ' + resp.status + '\n' + await resp.text(); return; }
+      const data = await resp.json();
+      statusEl.textContent = JSON.stringify(data, null, 2);
+      if (data.planFile) planEl.textContent = data.planFile;
+    } catch (err) {
+      statusEl.textContent = String(err);
+    }
+  }
+
+  function start(planFirst) {
+    const { sessionId: sid, userId: uid } = ids();
+    const message = $('message').value.trim();
+    if (!sid || !message) { addEvent('error', 'input', 'sessionId 和任务不能为空'); return; }
+    stream('/api/chat', { sessionId: sid, userId: uid, message, planFirst }, 'chat');
+  }
+
+  function submitConfirm(approved) {
+    const { sessionId: sid, userId: uid } = ids();
+    stream('/api/confirm', { sessionId: sid, userId: uid, approved, reason: approved ? '' : '用户拒绝' }, 'confirm');
+  }
+
+  $('start').onclick = () => start(true);
+  $('continue').onclick = () => start(false);
+  $('refresh').onclick = refreshStatus;
+  $('interrupt').onclick = async () => {
+    const { sessionId: sid, userId: uid } = ids();
+    addEvent('', 'interrupt', '请求中断（协作式，当前阶段结束后落盘）');
+    try {
+      await fetch('/api/sessions/' + encodeURIComponent(sid) + '/interrupt?userId=' + encodeURIComponent(uid), { method: 'POST' });
+    } finally {
+      setTimeout(refreshStatus, 800);
+    }
+  };
+
+  refreshStatus();
+})();
+</script>
+</body>
+</html>

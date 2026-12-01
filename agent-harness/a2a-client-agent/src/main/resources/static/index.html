@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A2A 客户端 · 订单专家</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --line: #2a2f3a;
+    --text: #e6e8ee;
+    --muted: #9aa3b2;
+    --accent: #6ea8fe;
+    --ok: #3ddc97;
+    --err: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+    display: flex;
+    justify-content: center;
+    padding: 40px 16px;
+  }
+  .wrap { width: min(820px, 100%); }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin-bottom: 20px; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .row { display: flex; gap: 8px; }
+  textarea {
+    flex: 1;
+    min-height: 70px;
+    resize: vertical;
+    background: #0d0f13;
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 10px;
+    font: inherit;
+  }
+  button {
+    background: var(--accent);
+    color: #07111f;
+    border: 0;
+    border-radius: 8px;
+    padding: 10px 16px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.secondary { background: #2a2f3a; color: var(--text); }
+  button:disabled { opacity: .6; cursor: default; }
+  .meta { color: var(--muted); font-size: 12px; margin: 12px 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .answer {
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: 8px;
+    background: #0d0f13;
+    border: 1px solid var(--line);
+    white-space: pre-wrap;
+    min-height: 48px;
+  }
+  .answer.error { border-color: var(--err); color: var(--err); }
+  pre.card {
+    margin: 12px 0 0;
+    padding: 12px;
+    max-height: 320px;
+    overflow: auto;
+    background: #0d0f13;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>A2A 客户端 · 订单专家</h1>
+  <div class="sub">本页只做转发；客户端通过 AgentCard 发现 8886 的 order-specialist，再用 JSON-RPC 调用。</div>
+
+  <div class="panel">
+    <div class="row">
+      <textarea id="q" placeholder="例如：帮我查一下客户 C001 的订单到哪了"></textarea>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="send">发送</button>
+      <button id="card" class="secondary">查看远端 AgentCard</button>
+      <button id="clear" class="secondary">清空</button>
+    </div>
+    <div id="meta" class="meta">就绪</div>
+    <div id="answer" class="answer"></div>
+    <pre id="cardView" class="card" hidden></pre>
+  </div>
+</div>
+
+<script>
+  const q = document.getElementById('q');
+  const send = document.getElementById('send');
+  const cardBtn = document.getElementById('card');
+  const clear = document.getElementById('clear');
+  const meta = document.getElementById('meta');
+  const answer = document.getElementById('answer');
+  const cardView = document.getElementById('cardView');
+
+  function setMeta(text) { meta.textContent = text; }
+
+  async function doChat() {
+    const message = q.value.trim();
+    if (!message) { setMeta('请输入问题'); return; }
+    send.disabled = true;
+    answer.classList.remove('error');
+    answer.textContent = '调用中…';
+    setMeta('POST /api/chat …');
+    const started = performance.now();
+    try {
+      const resp = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message })
+      });
+      const body = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        answer.classList.add('error');
+        answer.textContent = (body && (body.message || body.error)) || ('HTTP ' + resp.status);
+        setMeta('HTTP ' + resp.status + ' · ' + Math.round(performance.now() - started) + 'ms');
+        return;
+      }
+      answer.textContent = body.answer || '(空回答)';
+      setMeta('HTTP ' + resp.status + ' · ' + (body.elapsedMs ?? Math.round(performance.now() - started)) +
+        'ms · traceId=' + (body.traceId || '-') + '（与两端控制台日志对照）');
+    } catch (e) {
+      answer.classList.add('error');
+      answer.textContent = '请求失败：' + e;
+      setMeta('网络错误');
+    } finally {
+      send.disabled = false;
+    }
+  }
+
+  async function loadCard() {
+    cardBtn.disabled = true;
+    setMeta('GET /api/remote/card …');
+    try {
+      const resp = await fetch('/api/remote/card');
+      const text = await resp.text();
+      cardView.hidden = false;
+      if (!resp.ok) {
+        cardView.textContent = 'HTTP ' + resp.status + '\n' + text;
+        return;
+      }
+      cardView.textContent = JSON.stringify(JSON.parse(text), null, 2);
+      setMeta('已获取远端 AgentCard');
+    } catch (e) {
+      cardView.hidden = false;
+      cardView.textContent = '请求失败：' + e;
+    } finally {
+      cardBtn.disabled = false;
+    }
+  }
+
+  send.addEventListener('click', doChat);
+  cardBtn.addEventListener('click', loadCard);
+  clear.addEventListener('click', () => {
+    q.value = '';
+    answer.textContent = '';
+    answer.classList.remove('error');
+    cardView.hidden = true;
+    setMeta('就绪');
+  });
+  q.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); doChat(); }
+  });
+</script>
+</body>
+</html>

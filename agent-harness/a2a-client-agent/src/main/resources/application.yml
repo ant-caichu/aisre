@@ -1,0 +1,33 @@
+server:
+  port: 8887
+
+spring:
+  application:
+    name: a2a-client-agent
+
+a2a-client:
+  # 仅 well-known 模式（或 Nacos 运行时回退）使用
+  server-base-url: ${A2A_SERVER_BASE_URL:http://127.0.0.1:8886}
+  card-path: /.well-known/agent-card.json
+  remote-agent-name: order-specialist
+  timeout-seconds: ${A2A_CLIENT_TIMEOUT:120}
+  discovery-mode: ${A2A_CLIENT_DISCOVERY_MODE:nacos}
+  # 从本地 Nacos 3 按 agent 名发现服务端；A2A 走 gRPC（默认 9848）
+  nacos:
+    server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+    namespace: ${NACOS_NAMESPACE:public}
+    username: ${NACOS_USERNAME:nacos}
+    # 本地 demo fallback（同 skill-agent 约定）；生产请只用 NACOS_PASSWORD
+    password: ${NACOS_PASSWORD:Nacosbcdbd6c99cc2d73cff2454509bf4516bDb9}
+
+a2a:
+  otel:
+    service-name: a2a-client-agent
+    console-enabled: ${A2A_OTEL_CONSOLE:true}
+
+logging:
+  level:
+    com.example.a2aclient: INFO
+    io.agentscope.core.a2a: INFO
+    io.agentscope.core.nacos.a2a: INFO
+    com.alibaba.nacos: WARN

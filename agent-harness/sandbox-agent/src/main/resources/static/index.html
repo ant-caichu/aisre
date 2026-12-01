@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sandbox Code Agent · AgentScope 2.0 + OpenSandbox</title>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#161b22; --panel2:#1b2230; --line:#2a3242; --txt:#d7deeb; --muted:#8b95ad;
+    --thought:#8b95ad; --action:#4da3ff; --observation:#f0a34e; --answer:#5dd39e; --round:#b48cf2;
+    --danger:#ff7b72; --ok:#3fb950; --sandbox:#39c5cf;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:13.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+         background:var(--bg); color:var(--txt); }
+  header { padding:12px 18px; border-bottom:1px solid var(--line); display:flex; gap:12px;
+           align-items:center; flex-wrap:wrap; position:sticky; top:0; z-index:5; background:var(--bg); }
+  header h1 { font-size:15px; margin:0; white-space:nowrap; }
+  header h1 span { color:var(--sandbox); }
+  .chip { font-size:11.5px; color:var(--muted); border:1px solid var(--line); border-radius:999px;
+          padding:2px 9px; white-space:nowrap; }
+  .chip b { color:var(--txt); font-weight:600; }
+  .chip.ok b { color:var(--ok); } .chip.bad b { color:var(--danger); }
+  main { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(360px,1fr); gap:14px;
+         padding:14px 18px 20px; align-items:start; }
+  @media (max-width: 1000px) { main { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+  .panel h2 { font-size:12px; letter-spacing:.08em; color:var(--muted); margin:0;
+              padding:10px 12px; border-bottom:1px solid var(--line); display:flex;
+              justify-content:space-between; align-items:center; font-weight:600; }
+  .panel h2 small { font-weight:400; letter-spacing:0; }
+  #loop { height:calc(100vh - 120px); overflow:auto; padding:6px 10px; }
+  #side { display:flex; flex-direction:column; gap:12px; }
+  #statusBody { padding:10px 12px; display:grid; grid-template-columns:auto 1fr; gap:4px 10px; font-size:12.5px; }
+  #statusBody .k { color:var(--muted); } #statusBody .v { word-break:break-all; }
+  #timeline { height:34vh; overflow:auto; padding:6px 10px; }
+  #chat { max-height:30vh; overflow:auto; padding:8px 12px; }
+  form { display:flex; gap:8px; padding:10px 12px; border-top:1px solid var(--line); }
+  textarea { flex:1; min-height:42px; max-height:110px; resize:vertical; background:var(--panel2);
+             color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 10px;
+             font:inherit; }
+  button { background:var(--action); border:0; color:#081018; font-weight:700; border-radius:8px;
+           padding:8px 14px; cursor:pointer; font:inherit; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .presets { display:flex; flex-wrap:wrap; gap:6px; padding:8px 12px 0; }
+  .presets button { background:var(--panel2); color:var(--txt); border:1px solid var(--line);
+                    font-weight:400; font-size:12px; padding:5px 9px; }
+  .presets button:hover { border-color:var(--action); }
+  .ev { margin:6px 0; padding:7px 10px; border-left:3px solid var(--line); border-radius:5px;
+        background:#111722; }
+  .ev .tag { font-size:11px; letter-spacing:.06em; opacity:.9; margin-bottom:2px; }
+  .ev .tag b { color:var(--txt); }
+  .round { border-left-color:var(--round); } .round .tag { color:var(--round); }
+  .thought { border-left-color:var(--thought); color:var(--thought); white-space:pre-wrap; }
+  .thought .tag { color:var(--thought); }
+  .action { border-left-color:var(--action); } .action .tag { color:var(--action); }
+  .action code { color:#bcd7f5; word-break:break-all; }
+  .observation { border-left-color:var(--observation); } .observation .tag { color:var(--observation); }
+  .observation pre { margin:4px 0 0; white-space:pre-wrap; word-break:break-all; color:#e8c9a0;
+                     font:inherit; max-height:15em; overflow:auto; }
+  .answer { border-left-color:var(--answer); } .answer .tag { color:var(--answer); white-space:pre-wrap; }
+  .err { border-left-color:var(--danger); color:var(--danger); }
+  .hint { color:var(--muted); font-size:12px; padding:6px 2px; }
+  .sep { color:var(--line); font-size:11px; margin:10px 0 4px; }
+  .msg { margin:5px 0; } .msg.user { color:var(--action); } .msg.ai { color:var(--answer); white-space:pre-wrap; }
+  .sitem { padding:6px 8px; border-radius:6px; margin:5px 0; background:#111722;
+           border-left:3px solid var(--sandbox); font-size:12px; }
+  .sitem .row { display:flex; justify-content:space-between; gap:8px; }
+  .sitem .type { color:var(--sandbox); font-weight:600; }
+  .sitem.CREATED { border-left-color:var(--ok); } .sitem.KILLED { border-left-color:var(--danger); }
+  .sitem.ERROR { border-left-color:var(--danger); color:#ffb4ae; }
+  .sitem.EXEC { border-left-color:var(--action); }
+  .sitem.PERSIST { border-left-color:var(--round); } .sitem.HYDRATE { border-left-color:var(--observation); }
+  .sitem code { display:block; margin-top:3px; color:#bcd7f5; word-break:break-all; max-height:4.5em; overflow:auto; }
+  .sitem .meta { color:var(--muted); font-size:11px; }
+  .ok { color:var(--ok); } .bad { color:var(--danger); } .muted { color:var(--muted); }
+  #raw { white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sandbox Code Agent · <span>OpenSandbox</span></h1>
+  <span class="chip" id="sessionChip">session: -</span>
+  <span class="chip" id="backendChip">backend: -</span>
+  <span class="chip" id="serverChip">server: -</span>
+  <span class="chip" id="imageChip">image: -</span>
+  <span class="muted" style="font-size:11.5px">工具在远端容器执行 · 每轮快照恢复 /workspace</span>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Agent 循环 <small id="loopInfo">thought → action → observation</small></h2>
+    <div id="loop"><div class="hint">任务轨迹会出现在这里。右侧时间线是沙箱侧的真实事件（创建/命令/快照/销毁）。</div></div>
+  </section>
+
+  <div id="side">
+    <section class="panel">
+      <h2>沙箱状态 <small><a href="/api/sandbox/status" target="_blank" style="color:var(--muted)">json</a></small></h2>
+      <div id="statusBody"><div class="hint">加载中…</div></div>
+    </section>
+
+    <section class="panel">
+      <h2>沙箱事件时间线 <small id="evCount">0 events</small></h2>
+      <div id="timeline"><div class="hint">等待沙箱事件…（发一条消息会创建远端沙箱）</div></div>
+    </section>
+
+    <section class="panel">
+      <h2>对话 <small>同一 sessionId 自动恢复工作区</small></h2>
+      <div class="presets">
+        <button data-p="在 /workspace/src 写一个 Python 脚本 stats.py：读取一组数字并打印均值/最大值/最小值，然后实际运行验证。">写脚本并验证</button>
+        <button data-p="在 /workspace/src 写一个带 doctest 的 Python 模块 clamp.py（把数字限制在 [lo, hi]），然后用 python3 运行测试并展示输出。">Python 测试</button>
+        <button data-p="列出 /workspace 下所有文件，然后告诉我这些文件是否真实存在于容器里，并执行 uname -a 和 pwd 证明环境。">环境取证</button>
+        <button data-p="故意执行 rm -rf /workspace/* 后，再创建一个新文件并读取它，观察沙箱内工作区的变化。">边界实验</button>
+      </div>
+      <div id="chat"><div class="hint">试试预设任务，或直接描述你想让 Code Agent 完成的编码任务。</div></div>
+      <form id="form">
+        <textarea id="q" placeholder="例如：用 Python 写一个快速排序并跑 3 组测试，把测试输出贴给我" autocomplete="off"></textarea>
+        <button id="send">发送</button>
+      </form>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const loop = $("loop"), timeline = $("timeline"), chat = $("chat");
+
+// ---------- session ----------
+let sessionId = sessionStorage.getItem("sandbox-session");
+if (!sessionId) {
+  const rnd = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10);
+  sessionId = "web-" + rnd;
+  sessionStorage.setItem("sandbox-session", sessionId);
+}
+$("sessionChip").textContent = "session: " + sessionId;
+
+// ---------- helpers ----------
+function scrollToBottom(el) { el.scrollTop = el.scrollHeight; }
+function chip(id, label, ok) {
+  const el = $(id);
+  el.textContent = label;
+  el.classList.toggle("ok", ok === true);
+  el.classList.toggle("bad", ok === false);
+}
+function fmtTime(ms) { return new Date(ms).toLocaleTimeString(); }
+function fmtDuration(ms) { return ms == null ? "" : (ms < 1000 ? ms + "ms" : (ms / 1000).toFixed(1) + "s"); }
+function el(cls, tag) {
+  const d = document.createElement("div");
+  d.className = "ev " + cls;
+  if (tag) {
+    const t = document.createElement("div");
+    t.className = "tag";
+    t.textContent = tag;
+    d.appendChild(t);
+  }
+  loop.appendChild(d);
+  scrollToBottom(loop);
+  return d;
+}
+
+// ---------- status ----------
+async function refreshStatus() {
+  try {
+    const r = await fetch("/api/sandbox/status");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const s = await r.json();
+    chip("backendChip", "backend: " + s.backend, s.backend === "opensandbox");
+    chip("imageChip", "image: " + s.image, true);
+    if (s.backend === "opensandbox") {
+      const ready = !!(s.server && s.server.ready);
+      chip("serverChip", ready ? "server: ready " + (s.server.latencyMs || 0) + "ms"
+                               : "server: down", ready);
+    } else {
+      chip("serverChip", "server: local mode", false);
+    }
+    const rows = [
+      ["backend", s.backend],
+      ["OpenSandbox", s.domain || "-"],
+      ["image", s.image],
+      ["workspace", s.workspaceRoot],
+      ["snapshot", s.snapshotDir],
+      ["state", s.stateDir],
+      ["events", s.eventCount]
+    ];
+    if (s.server) rows.splice(2, 0, ["health", s.server.detail]);
+    if (s.warning) rows.push(["warning", s.warning]);
+    const box = $("statusBody");
+    box.innerHTML = "";
+    for (const [k, v] of rows) {
+      const kd = document.createElement("div"); kd.className = "k"; kd.textContent = k;
+      const vd = document.createElement("div"); vd.className = "v"; vd.textContent = String(v);
+      box.append(kd, vd);
+    }
+  } catch (e) {
+    chip("serverChip", "status: " + e.message, false);
+  }
+}
+refreshStatus();
+setInterval(refreshStatus, 5000);
+
+// ---------- sandbox timeline ----------
+const seenEvents = new Set();
+function renderSandboxEvent(e) {
+  if (seenEvents.has(e.seq)) return;
+  seenEvents.add(e.seq);
+  const d = document.createElement("div");
+  d.className = "sitem " + String(e.type || "").replace(/^SANDBOX_|^WORKSPACE_/, "");
+  const row = document.createElement("div"); row.className = "row";
+  const t = document.createElement("span"); t.className = "type"; t.textContent = e.type;
+  const at = document.createElement("span"); at.className = "meta"; at.textContent = fmtTime(e.at);
+  row.append(t, at); d.appendChild(row);
+
+  const meta = [];
+  if (e.durationMs != null) meta.push(fmtDuration(e.durationMs));
+  if (e.exitCode != null) meta.push("exit=" + e.exitCode);
+  if (e.sandboxId) meta.push("sbx=" + String(e.sandboxId).slice(0, 8));
+  if (meta.length) {
+    const m = document.createElement("div"); m.className = "meta";
+    m.textContent = meta.join(" · "); d.appendChild(m);
+  }
+  if (e.command) {
+    const c = document.createElement("code"); c.textContent = "$ " + e.command; d.appendChild(c);
+  }
+  if (e.message) {
+    const m = document.createElement("div"); m.className = "meta"; m.textContent = e.message; d.appendChild(m);
+  }
+  if (e.output) {
+    const pre = document.createElement("pre");
+    pre.style.cssText = "white-space:pre-wrap;word-break:break-all;margin:4px 0 0;max-height:8em;overflow:auto;color:#9fb4cf;font:inherit";
+    pre.textContent = e.output; d.appendChild(pre);
+  }
+  timeline.appendChild(d);
+  $("evCount").textContent = seenEvents.size + " events";
+  scrollToBottom(timeline);
+}
+
+async function loadEventHistory() {
+  try {
+    const r = await fetch("/api/sandbox/events?limit=100");
+    if (!r.ok) return;
+    const list = await r.json();
+    timeline.innerHTML = "";
+    if (!list.length) {
+      timeline.innerHTML = '<div class="hint">还没有沙箱事件。发一条任务会创建远端沙箱。</div>';
+    }
+    list.forEach(renderSandboxEvent);
+  } catch (_) { /* ignore */ }
+}
+loadEventHistory();
+
+const es = new EventSource("/api/sandbox/events/stream");
+es.addEventListener("sandbox", (ev) => {
+  try { renderSandboxEvent(JSON.parse(ev.data)); } catch (_) {}
+});
+es.onerror = () => { chip("serverChip", "event stream: reconnecting", false); };
+
+// ---------- chat ----------
+let answerEl = null;
+function renderLoop(ev, data) {
+  if (ev === "start") { answerEl = null; return; }
+  if (ev === "round_start") {
+    answerEl = null;
+    el("round", "⟳ 第 " + data.round + " 轮 · 模型推理");
+    return;
+  }
+  if (ev === "thought") {
+    let box = loop.querySelector(".thought[data-live='1']");
+    if (!box) { box = el("thought", "💭 Thought"); box.dataset.live = "1"; }
+    box.appendChild(document.createTextNode(data.text || ""));
+    scrollToBottom(loop);
+    return;
+  }
+  if (ev === "action") {
+    loop.querySelectorAll(".thought[data-live='1']").forEach((n) => delete n.dataset.live);
+    const d = el("action", "🔧 Action · " + (data.type === "TOOL_CALL_START" ? "准备调用" : "调用") + "「" + data.toolName + "」");
+    if (data.toolArgs) {
+      const c = document.createElement("code"); c.textContent = " " + data.toolArgs; d.appendChild(c);
+    }
+    return;
+  }
+  if (ev === "observation") {
+    const d = el("observation");
+    const t = document.createElement("div"); t.className = "tag";
+    t.textContent = "👁 Observation · 「" + data.toolName + "」 ";
+    const b = document.createElement("b"); b.textContent = data.resultState || "";
+    if (data.resultState !== "SUCCESS") b.className = "bad";
+    t.appendChild(b); d.appendChild(t);
+    const pre = document.createElement("pre"); pre.textContent = data.text || ""; d.appendChild(pre);
+    scrollToBottom(loop);
+    return;
+  }
+  if (ev === "answer") {
+    if (!answerEl) {
+      answerEl = document.createElement("div"); answerEl.className = "msg ai"; answerEl.textContent = "🤖 ";
+      chat.appendChild(answerEl);
+    }
+    answerEl.appendChild(document.createTextNode(data.text || ""));
+    scrollToBottom(chat);
+    return;
+  }
+  if (ev === "result") {
+    let b = answerEl;
+    if (!b) { b = document.createElement("div"); b.className = "msg ai"; chat.appendChild(b); }
+    b.textContent = "🤖 " + (data.text || "");
+    answerEl = null;
+    return;
+  }
+  if (ev === "limit" || ev === "error") { el("err", "⚠ " + (data.text || ev)); return; }
+  if (ev === "done") { answerEl = null; }
+}
+
+async function send() {
+  const q = $("q").value.trim();
+  if (!q) return;
+  $("q").value = "";
+  $("send").disabled = true;
+  const m = document.createElement("div"); m.className = "msg user"; m.textContent = "🧑 " + q;
+  chat.appendChild(m); scrollToBottom(chat);
+  const sep = document.createElement("div"); sep.className = "sep";
+  sep.textContent = "―― " + new Date().toLocaleTimeString() + " ――";
+  loop.appendChild(sep); scrollToBottom(loop);
+
+  try {
+    const res = await fetch("/api/chat/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: "demo-user", sessionId, message: q })
+    });
+    if (!res.ok) {
+      const t = await res.text().catch(() => "");
+      el("err", "HTTP " + res.status + ": " + t.slice(0, 400));
+      return;
+    }
+    const reader = res.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        let ev = "message", data = null;
+        for (const line of chunk.split("\n")) {
+          if (line.startsWith("event:")) ev = line.slice(6).trim();
+          else if (line.startsWith("data:")) {
+            try { data = JSON.parse(line.slice(5).trim()); } catch (_) {}
+          }
+        }
+        if (data) renderLoop(ev, data);
+      }
+    }
+  } catch (e) {
+    el("err", "请求失败: " + e.message);
+  } finally {
+    $("send").disabled = false;
+    refreshStatus();
+  }
+}
+
+$("form").addEventListener("submit", (ev) => { ev.preventDefault(); send(); });
+document.querySelectorAll(".presets button").forEach((b) => {
+  b.addEventListener("click", () => { $("q").value = b.dataset.p; $("q").focus(); });
+});
+</script>
+</body>
+</html>

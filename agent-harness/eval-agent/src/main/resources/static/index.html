@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>eval-agent · Chat Demo</title>
+<style>
+  :root { --bg:#0f1420; --panel:#171e2e; --line:#232d44; --txt:#d7deeb; --dim:#8b95ad;
+          --user:#4da3ff; --agent:#5dd39e; --danger:#ff7b72; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; font:14px/1.6 -apple-system,"PingFang SC",ui-monospace,Menlo,monospace;
+         background:var(--bg); color:var(--txt); display:flex; flex-direction:column; }
+  header { padding:12px 18px; border-bottom:1px solid var(--line); display:flex; gap:12px;
+           align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0; }
+  .hint { color:var(--dim); font-size:12px; }
+  .sid { color:var(--dim); font-size:12px; margin-left:auto; }
+  button { background:#26324a; color:var(--txt); border:1px solid var(--line); border-radius:8px;
+           padding:7px 12px; cursor:pointer; font:inherit; }
+  button:hover:not(:disabled) { border-color:var(--user); }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.primary { background:var(--agent); color:#081810; font-weight:700; border-color:var(--agent); }
+  main { flex:1; min-height:0; width:100%; max-width:900px; margin:0 auto; padding:16px 18px 20px;
+         display:flex; flex-direction:column; gap:12px; }
+  #chat { flex:1; min-height:40vh; background:var(--panel); border:1px solid var(--line);
+          border-radius:10px; padding:14px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; }
+  .msg { max-width:82%; padding:9px 12px; border-radius:10px; white-space:pre-wrap; word-break:break-word; }
+  .msg.user { align-self:flex-end; background:#12304d; border:1px solid #1f4a75; color:#d8ecff; }
+  .msg.agent { align-self:flex-start; background:#12251f; border:1px solid #1f4a3a; color:#d9f7e8; }
+  .msg.error { align-self:flex-start; background:#2a1518; border:1px solid #5a2329; color:var(--danger); }
+  .msg .who { display:block; font-size:11px; letter-spacing:.06em; opacity:.8; margin-bottom:2px; }
+  .msg.typing { color:var(--dim); font-style:italic; }
+  form { display:flex; gap:8px; align-items:flex-end; }
+  textarea { flex:1; min-height:52px; max-height:160px; resize:vertical; background:var(--panel);
+             color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:10px 12px;
+             font:inherit; line-height:1.5; }
+  textarea:focus { outline:none; border-color:var(--user); }
+  footer { color:var(--dim); font-size:12px; display:flex; justify-content:space-between;
+           gap:12px; flex-wrap:wrap; }
+  @media (max-width:640px) { main { padding:10px; } .msg { max-width:92%; } header { padding:10px 12px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>eval-agent · Chat Demo</h1>
+  <span class="hint">POST /api/chat · 单轮问答</span>
+  <span class="sid" id="sid"></span>
+  <button id="new" title="清空聊天并生成新的 sessionId">新会话</button>
+</header>
+<main>
+  <div id="chat" aria-live="polite"></div>
+  <form id="f">
+    <textarea id="q" rows="2" autocomplete="off"
+      placeholder="输入问题，Enter 发送，Shift+Enter 换行。例如：按平台规则，C001 的订单到哪了？"></textarea>
+    <button class="primary" id="send" type="submit">发送</button>
+  </form>
+  <footer>
+    <span>服务无跨请求记忆；sessionId 仅用于 trace 归属。</span>
+    <span id="status"></span>
+  </footer>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const chat = $("chat"), input = $("q"), sendBtn = $("send"), sidEl = $("sid"), statusEl = $("status");
+  const STORAGE_KEY = "eval-agent-session";
+  let pending = false;
+
+  function newSessionId() {
+    const rnd = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID().slice(0, 8)
+        : Math.random().toString(36).slice(2, 10);
+    const id = "web-" + rnd;
+    sessionStorage.setItem(STORAGE_KEY, id);
+    return id;
+  }
+
+  let sessionId = sessionStorage.getItem(STORAGE_KEY) || newSessionId();
+
+  function showSession() {
+    sidEl.textContent = "session: " + sessionId;
+  }
+
+  function scrollToBottom() {
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  function append(role, text, cls) {
+    const el = document.createElement("div");
+    el.className = "msg " + (cls || role);
+    const who = document.createElement("span");
+    who.className = "who";
+    who.textContent = role === "user" ? "你" : role === "agent" ? "Agent" : "错误";
+    const body = document.createElement("span");
+    body.textContent = text;
+    el.appendChild(who);
+    el.appendChild(body);
+    chat.appendChild(el);
+    scrollToBottom();
+    return el;
+  }
+
+  function setPending(on) {
+    pending = on;
+    sendBtn.disabled = on;
+    input.disabled = on;
+    statusEl.textContent = on ? "Agent 正在思考…" : "";
+  }
+
+  async function send() {
+    const message = input.value.trim();
+    if (!message || pending) return;
+
+    append("user", message);
+    input.value = "";
+    setPending(true);
+    const typing = append("agent", "思考中…", "agent typing");
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, message })
+      });
+
+      if (!res.ok) {
+        const detail = await res.text().catch(() => "");
+        typing.remove();
+        append("error", "HTTP " + res.status + (detail ? "：" + detail.slice(0, 500) : ""), "error");
+        return;
+      }
+
+      const data = await res.json();
+      if (data.sessionId) {
+        sessionId = data.sessionId;
+        showSession();
+      }
+      typing.remove();
+      append("agent", data.answer == null ? "" : String(data.answer));
+    } catch (e) {
+      typing.remove();
+      append("error", "请求失败：" + (e && e.message ? e.message : String(e)), "error");
+    } finally {
+      setPending(false);
+      input.focus();
+    }
+  }
+
+  $("f").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    send();
+  });
+
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault();
+      send();
+    }
+  });
+
+  $("new").addEventListener("click", () => {
+    sessionId = newSessionId();
+    showSession();
+    chat.replaceChildren();
+    input.value = "";
+    input.focus();
+  });
+
+  showSession();
+  input.focus();
+})();
+</script>
+</body>
+</html>

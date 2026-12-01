@@ -1,0 +1,36 @@
+server:
+  port: 8892
+  # 带 API key 的演示只监听本机, 与 tools-agent 保持一致
+  address: 127.0.0.1
+
+spring:
+  application:
+    name: knowledge-reasoning-agent
+
+agentscope:
+  dashscope:
+    # key 只从环境变量注入; not-configured 只是启动占位, 不会发往任何服务
+    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    model-name: ${KNOWLEDGE_MODEL:qwen-plus}
+    stream: true
+    enable-thinking: true
+  agent:
+    # 关闭 starter 的默认 agent, 由 KnowledgeReasoningConfiguration 手工装配 HarnessAgent
+    enabled: false
+
+knowledge-reasoning:
+  # classpath*: 对 jar 内通配更稳; 也支持 file: 指向外部语料目录
+  corpus-location: classpath*:knowledge/*.md
+  top-k: 3
+  min-score: 0.0
+  workspace-dir: ./data/knowledge-reasoning/workspace
+  state-dir: ./data/knowledge-reasoning/state
+  max-iters: 6
+  sys-prompt: >
+    你是电商平台规则知识助手。只能依据 <retrieved_knowledge> 中的内容回答；
+    如果其中没有答案，明确说“知识库中没有相关规定”，不要编造。
+    在相关句子后用 [1]、[2] 标注来源编号。回答用中文，简洁。
+
+logging:
+  level:
+    com.example.knowledgereasoning: INFO

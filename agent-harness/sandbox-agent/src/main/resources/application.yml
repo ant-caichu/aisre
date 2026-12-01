@@ -1,0 +1,65 @@
+server:
+  port: 8889
+
+spring:
+  application:
+    name: sandbox-agent
+
+agentscope:
+  dashscope:
+    # key 只从环境变量注入；与仓库其它 demo 一样保留本地 fallback，便于开箱启动
+    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    model-name: ${SANDBOX_AGENT_MODEL:qwen-plus}
+    stream: true
+    # 想看到真实思维链就保持 true；qwen 的 thinking 与工具调用冲突时置 false 降级
+    enable-thinking: true
+  agent:
+    # 关闭 starter 的默认 agent 自动装配；Agent 由 SandboxAgentConfiguration 手工装配
+    enabled: false
+
+sandbox-agent:
+  # opensandbox: 文件/Shell 工具全部在远端容器执行；local: 宿主机 shell（仅对照，无隔离）
+  backend: ${SANDBOX_AGENT_BACKEND:opensandbox}
+  # OTel tracing：span 由 AgentScope 内核 + sandbox 适配层产生，默认发本机 collector
+  otel:
+    enabled: ${SANDBOX_AGENT_OTEL_ENABLED:true}
+    console-enabled: ${SANDBOX_AGENT_OTEL_CONSOLE:true}
+    endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://127.0.0.1:4318/v1/traces}
+    service-name: ${OTEL_SERVICE_NAME:sandbox-agent}
+    export-timeout-seconds: 5
+  max-inters: 12
+  max-retries: 3
+  state-dir: ./data/state
+  workspace-dir: ./data/workspace
+  snapshot-dir: ./data/snapshots
+  event-buffer-size: 300
+
+  # OpenSandbox server 地址（默认 8090，避免与本机 8080 上的其它服务冲突）
+  opensandbox-domain: ${OPENSANDBOX_DOMAIN:127.0.0.1:8091}
+  opensandbox-protocol: ${OPENSANDBOX_PROTOCOL:http}
+  opensandbox-api-key: ${OPEN_SANDBOX_API_KEY:}
+  # python:3.12 已含 bash/tar/python3：edit_file 工具依赖容器内 python3，快照依赖 tar
+  opensandbox-image: ${OPENSANDBOX_IMAGE:python:3.12}
+  opensandbox-workspace-root: /workspace
+  # 沙箱 TTL：正常路径由 shutdown() 主动 kill；进程崩溃时由服务端按 TTL 兜底回收
+  opensandbox-timeout-seconds: 600
+  # SDK 单次 HTTP 请求超时，必须覆盖最长命令（execute 默认 30s，内部 tar 最多 180s）
+  request-timeout-seconds: 300
+  opensandbox-cpu: "1"
+  opensandbox-memory: 2Gi
+  # 是否让 OpenSandbox SDK 在 HTTP 请求上注入 W3C traceparent（只透传，不产生 span）
+  opensandbox-tracing-enabled: ${OPENSANDBOX_TRACING_ENABLED:false}
+
+  sys-prompt: >
+    你是运行在 OpenSandbox 沙箱里的 Code Agent。你的文件工具与 shell 工具全部在远端容器内、
+    工作区 /workspace 中执行，宿主机只读投影 AGENTS.md。
+    接到编码任务时：先思考方案，再用 write_file/edit_file 写代码，用 execute 运行验证；
+    没有实际执行结果不要声称完成。命令失败就读 stderr 修正，同一错误不要重复三次以上。
+    沙箱默认不保证外网，优先使用镜像内的 python3 / bash。
+    回答用中文，列出写了哪些文件、执行了什么命令、退出码与关键输出。
+
+logging:
+  level:
+    com.example.sandboxagent: INFO
+    # OpenSandbox SDK 在命令失败时会打 ERROR 日志，保留 WARN 以上避免过度刷屏
+    com.alibaba.opensandbox: WARN
