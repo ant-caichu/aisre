@@ -1,0 +1,44 @@
+server:
+  port: 8890
+  # demo 无鉴权，只监听回环地址
+  address: 127.0.0.1
+
+spring:
+  application:
+    name: tools-agent
+
+agentscope:
+  dashscope:
+    # key 只从环境变量注入；本地 demo fallback 不提交真实密钥
+    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    model-name: qwen-plus
+    stream: true
+    enable-thinking: true
+  agent:
+    # 关闭 starter 的默认 agent 自动装配，由 AgentConfiguration 手工装配
+    enabled: false
+
+tools-agent:
+  mcp:
+    server-host: 127.0.0.1
+    server-port: 8891
+    endpoint: /mcp
+    # 留空 = 使用 server-host/server-port 拼出的实际地址
+    client-url: ""
+  permission:
+    mode: DEFAULT
+    deny-tools: [delete_order]
+    ask-tools: [get_customer_profile]
+    allow-tools: [export_orders]
+  state-dir: ./data/state
+  order-store-file: ./data/orders.json
+  export-dir: ./data/exports
+  max-iters: 8
+  sys-prompt: >
+    你是订单运营助手。查询订单/客户用只读工具；退款用 refund_order；
+    删除用 delete_order；导出用 export_orders。一次只调用完成请求所需的最少工具。
+    工具被策略拒绝时如实说明原因，不要换参数重试绕过。
+
+logging:
+  level:
+    com.example.toolsagent: INFO

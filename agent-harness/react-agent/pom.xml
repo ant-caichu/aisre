@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.example</groupId>
+        <artifactId>agent-harness</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>react-agent</artifactId>
+    <name>react-agent</name>
+    <description>ReAct agent engineering starter on AgentScope Java 2.0 — visible Thought/Action/Observation loop over SSE</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webflux</artifactId>
+        </dependency>
+        <!-- AgentScope 2.0: starter 提供 Memory/Toolkit/Agent 自动装配开关, dashscope-starter 自动装配 DashScopeChatModel -->
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-spring-boot-starter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-dashscope-spring-boot-starter</artifactId>
+        </dependency>
+        <!-- 事件序列化用 fasterxml Jackson 2(与 agentscope 编译期对齐, 2.21.1, 由根 pom
+             jackson-bom 整族管理)。注意 Boot 4 自动装配的 ObjectMapper bean 是 Jackson 3
+             (tools.jackson), 本工程在 AgentConfiguration 里显式声明 Jackson 2 的 ObjectMapper bean -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

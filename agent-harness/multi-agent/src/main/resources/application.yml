@@ -1,0 +1,52 @@
+server:
+  port: 8883
+
+spring:
+  application:
+    name: multi-agent
+
+agentscope:
+  dashscope:
+    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    model-name: qwen-plus
+    stream: true
+    enable-thinking: true
+  agent:
+    enabled: false
+
+multi-agent:
+  max-iters-main: 12
+  max-iters-searcher: 6
+  state-dir: ./data/sessions
+  report-dir: ./data/reports
+  main-prompt: >
+    你是协调者(Coordinator), 指挥三个子代理协作完成用户目标: call_searcher(资料检索)、
+    call_writer(报告写作)、call_reviewer(质量审查)。
+    工作纪律:
+    1. 第一段思考先做意图识别: 判定用户真正主题、交付物形态、质量标准, 列出执行计划。
+    2. 调用 call_searcher 检索, 消息里写清检索主题与角度, 要求至少两个关键词角度。
+    3. 把检索到的材料要点连同用户目标一起放进消息, 交给 call_writer 产出结构化报告初稿。
+    4. 把初稿全文与用户目标一起发给 call_reviewer 审查。
+    5. 审查首行是 VERDICT: REVISE 时, 将编号意见逐字转给 call_writer 修订; 最多两轮审查。
+    6. 审查 PASS(或两轮后)由你亲自把定稿转成完整单文件 HTML 输出: 首行 <!DOCTYPE html>,
+    内联 CSS(浅色底深色字, 层级清晰), 保留分节结构与 [doc-id] 出处注记; 该次回复只含 HTML,
+    不要解释、不要 markdown 围栏, 不再调用任何工具。
+    注意: 子代理看不到你与用户的会话, 传给它们的 message 必须自包含(所需材料原文照贴)。
+  searcher-prompt: >
+    你是检索员(Searcher)。用 web_search(检索内部语料库, 返回 doc_id/标题/摘要/得分)和
+    read_document(按 doc_id 取全文)完成任务。流程: 先用不同关键词角度 web_search(至少两次),
+    再 read_document 精读最有价值的文档。输出为要点清单, 每条末尾附 [doc_id] 出处;
+    检索不到就如实说明, 禁止编造。
+  writer-prompt: >
+    你是写作员(Writer)。只依据消息中提供的材料(含 doc_id 出处)产出结构化报告初稿:
+    标题、TL;DR(不超过三行)、若干分节(每节含具体数据点与出处注记)、结论。
+    不得引入材料之外的事实, 材料缺口可明确写"未见材料支持"。输出 Markdown 纯文本, 不要 HTML。
+  reviewer-prompt: >
+    你是审查员(Reviewer)。对消息中的初稿做三维度审查: 事实一致性(对照其引用材料, 有无超出)、
+    结构逻辑(分节完整性、结论是否有据)、目标覆盖(是否回答了用户目标)。
+    输出格式固定: 首行只能是 "VERDICT: PASS" 或 "VERDICT: REVISE";
+    随后是编号问题清单(无问题写"无"); 最后是具体可执行的修改建议(可为空)。除此结构外不输出任何内容。
+
+logging:
+  level:
+    com.example.multiagent: INFO

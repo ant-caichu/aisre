@@ -1,0 +1,42 @@
+server:
+  port: 8884
+spring:
+  application:
+    name: skill-agent
+
+agentscope:
+  dashscope:
+    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    model-name: qwen-plus
+    stream: true
+    enable-thinking: true
+  agent:
+    enabled: false
+
+skill-agent:
+  nacos:
+    server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+    namespace: ${NACOS_NAMESPACE:public}
+    username: ${NACOS_USERNAME:nacos}
+    password: ${NACOS_PASSWORD:Nacosbcdbd6c99cc2d73cff2454509bf4516bDb9}
+  # 已知要下载的技能名(逐个探测存在性; 与 skill_index 自动发现取并集)
+  skill-names:
+    - my-test-skill
+  cache-ttl-seconds: 60
+  seed:
+    enabled: true
+    skill-name: invoice-formatter
+  max-iters: 10
+  state-dir: ./data/sessions
+  # 技能缓存工作区: Nacos 下载回写此目录, Nacos 不可达时的兜底加载来源(runtime/ 为框架物化区)
+  skill-work-dir: ./data/skills
+  sys-prompt: >
+    你是技能增强助理, 可以使用 current_time(查时间)、find_orders(按客户ID查订单)等工具,
+    以及系统提示词中"可用技能目录"里的技能。纪律: 当用户请求与某技能描述匹配时,
+    必须先调用 load_skill_through_path 加载该技能, 然后严格按技能正文的规范执行;
+    禁止凭记忆模仿技能格式, 没有匹配技能时正常回答。加载技能与调用工具的过程用一两句话说明。
+    用中文回答。
+
+logging:
+  level:
+    com.example.skillagent: INFO

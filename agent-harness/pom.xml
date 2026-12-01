@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.0.1</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.example</groupId>
+    <artifactId>agent-harness</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <name>agent-harness</name>
+    <description>AgentScope Java 2.0 agent 模块集: 统一收敛 Boot/agentscope/Jackson 版本与依赖管理的多模块工程</description>
+
+    <modules>
+        <module>react-agent</module>
+        <module>plact-agent</module>
+        <module>multi-agent</module>
+        <module>skill-agent</module>
+        <module>eval-agent</module>
+        <module>long-task-agent</module>
+        <module>a2a-server-agent</module>
+        <module>a2a-client-agent</module>
+        <module>sandbox-agent</module>
+        <module>tools-agent</module>
+        <module>knowledge-reasoning-agent</module>
+        <module>knowledge-graph-agent</module>
+        <!-- 新 agent 模块在这里加一行 <module> 即可, 版本管理自动继承 -->
+    </modules>
+
+    <properties>
+        <java.version>17</java.version>
+        <agentscope.version>2.0.4</agentscope.version>
+        <!-- OpenSandbox JVM SDK。1.2.1 是当前 Maven Central 最新版; 该 SDK 用 Kotlin 2.2.x
+             编译, 与 Boot 4.0.1 管理的 kotlin-stdlib 2.2.21 对齐, 无需额外仲裁。 -->
+        <opensandbox.version>1.2.1</opensandbox.version>
+        <!-- agentscope-core 2.0.4 按 fasterxml Jackson 2.21.1 编译; Boot 4 父 BOM 会把 jackson-2
+             家族向下仲裁到 2.20.1, 与编译期版本不一致有长尾 NoSuchMethodError 风险。
+             这里用 jackson-bom 整族钉到 agentscope 期望版本(子 pom 的 dependencyManagement
+             优先于父 pom 继承的管理项)。Boot 4 自动装配的是 Jackson 3(tools.jackson), 互不干扰。 -->
+        <jackson2.version>2.21.1</jackson2.version>
+        <!-- agentscope-core 2.0.4 按 opentelemetry-api 1.61.0 编译(非 optional compile 依赖);
+             Boot 4.0.1 的 spring-boot-dependencies 经 opentelemetry-bom 把 io.opentelemetry 族
+             钉在 1.55.0(属性驱动)。这里仿 jackson2.version 先例覆写属性, 把 OTel 核心族对齐到
+             agentscope 编译期版本, 规避运行期 NoSuchMethodError 长尾风险。
+             Boot 不管理 io.opentelemetry.instrumentation 族, reactor-3.1 见下方直管条目。 -->
+        <opentelemetry.version>1.61.0</opentelemetry.version>
+        <!-- MCP Java SDK 版本与 agentscope-core 2.0.4 传递的 mcp 依赖保持一致 -->
+        <mcp.version>0.17.2</mcp.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
+                <version>${jackson2.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.agentscope</groupId>
+                <artifactId>agentscope-bom</artifactId>
+                <version>${agentscope.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- tools-agent 的 MCP server 端 transport；与 agentscope-core 传递的 mcp-core 对齐 -->
+            <dependency>
+                <groupId>io.modelcontextprotocol.sdk</groupId>
+                <artifactId>mcp-bom</artifactId>
+                <version>${mcp.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- eval-agent 代码直接引用 ContextPropagationOperator(补充中间件解析内建 span),
+                 Boot 不管理 instrumentation 族, 这里直管版本 = agentscope-core 传递版本, 不靠传递依赖 -->
+            <dependency>
+                <groupId>io.opentelemetry.instrumentation</groupId>
+                <artifactId>opentelemetry-reactor-3.1</artifactId>
+                <version>2.27.0-alpha</version>
+            </dependency>
+            <!-- agentscope-harness 2.0.4 按 sqlite-jdbc 3.47.1.0 编译(compile scope);
+                 Boot 4.0.1 的 BOM 会把它仲裁到 3.50.3.0。本示例用 JsonFileAgentStateStore,
+                 不直接走 SQLite, 但为与 harness 编译期版本对齐、规避长尾 NoSuchMethodError,
+                 这里按 jackson/otel 先例钉住。 -->
+            <dependency>
+                <groupId>org.xerial</groupId>
+                <artifactId>sqlite-jdbc</artifactId>
+                <version>3.47.1.0</version>
+            </dependency>
+            <!-- sandbox-agent: OpenSandbox 官方 JVM SDK (Kotlin 实现, Java 11+ 可用)。
+                 其 runtime 依赖 okhttp 4.12.0 / kotlin-stdlib 2.2.21, 与 Boot 4.0.1 管理的
+                 kotlin 版本一致; Boot 不管理 okhttp, 按 SDK 声明版本传递即可。 -->
+            <dependency>
+                <groupId>com.alibaba.opensandbox</groupId>
+                <artifactId>sandbox</artifactId>
+                <version>${opensandbox.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+</project>

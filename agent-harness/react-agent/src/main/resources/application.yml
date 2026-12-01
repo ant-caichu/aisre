@@ -1,0 +1,33 @@
+server:
+  port: 8881
+
+spring:
+  application:
+    name: react-agent
+
+agentscope:
+  dashscope:
+    # key 只从环境变量注入, 严禁写死在这里或提交到仓库
+    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    model-name: qwen-plus
+    stream: true
+    # 开启后 qwen 返回真实思维链, SSE 里以 thought 事件呈现; 若思考流与工具调用冲突(官方 issue #1607 同类), 置 false 降级
+    enable-thinking: true
+  agent:
+    # 关闭 starter 的默认 agent 自动装配, 由 AgentConfiguration 手工装配(挂工具、状态存储、中间件)
+    enabled: false
+
+react-agent:
+  max-iters: 10
+  # 会话状态目录: 每个 (userId, sessionId) 槽位的 AgentState 落盘于此, 重启后记忆仍在
+  state-dir: ./data/sessions
+  sys-prompt: >
+    你是电商客服助理。回答前先想清楚还需要哪些信息(思考), 再决定调用哪个工具(行动),
+    并根据工具返回的结果(观察)决定下一步, 反复迭代直到信息充分。
+    查询订单物流时, 必须先用 find_orders 拿到订单与运单号, 再用 query_logistics 查轨迹。
+    如果演示需求涉及当前时间, 使用 current_time 工具。
+    用中文简洁回答; 查不到的信息如实说明, 不要编造。
+
+logging:
+  level:
+    com.example.reactagent: INFO

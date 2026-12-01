@@ -1,0 +1,35 @@
+server:
+  port: 8885
+
+spring:
+  application:
+    name: eval-agent
+
+agentscope:
+  dashscope:
+    # 本地联调默认 key(同存量模块先例, 仓库仅本地不推远端); 环境变量 DASHSCOPE_API_KEY 优先
+    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    model-name: ${EVAL_MODEL:qwen-plus}
+    stream: true
+  agent:
+    # 同存量模块: 关闭 starter 默认装配, 由 AgentConfiguration 手工挂内建 tracing 中间件
+    enabled: false
+
+eval:
+  max-iters: 3                # agent 最大迭代轮数
+  otel:
+    enabled: ${EVAL_OTEL_ENABLED:true}
+    console-enabled: ${EVAL_OTEL_CONSOLE:true}
+    endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://127.0.0.1:4318/v1/traces}
+    service-name: ${OTEL_SERVICE_NAME:eval-agent}
+    export-timeout-seconds: 5
+  # sysPrompt 约束"先知识库后订单"两步纪律
+  sys-prompt: >
+    你是电商客服助理。回答任何订单/物流问题必须严格按两步:
+    第一步: 先调用 search_knowledge 检索平台规则知识库, 了解该问题相关的规则口径;
+    第二步: 调用 find_orders 找到订单和运单号, 涉及在途轨迹再调用 query_logistics 查轨迹。
+    工具返回查不到就如实说, 不要编造。信息足够后用中文一句话给出最终回答。
+
+logging:
+  level:
+    com.example.evalagent: INFO

@@ -1,0 +1,10 @@
+target/
+data/
+application-local.yml
+.env
+.env.local
+.superpowers/
+.idea/
+*.iml
+.DS_Store
+*.log

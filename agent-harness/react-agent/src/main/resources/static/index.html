@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ReAct Loop Viewer · AgentScope 2.0</title>
+<style>
+  :root { --bg:#0f1420; --panel:#171e2e; --line:#232d44; --txt:#d7deeb;
+          --thought:#8b95ad; --action:#4da3ff; --observation:#f0a34e; --answer:#5dd39e; --round:#b48cf2; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.6 "SF Mono",ui-monospace,Menlo,Consolas,monospace; background:var(--bg); color:var(--txt); }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:baseline; }
+  header h1 { font-size:15px; margin:0; }
+  header .sid { color:var(--thought); font-size:12px; }
+  main { display:flex; gap:16px; padding:16px 20px; align-items:flex-start; }
+  #loop { flex:1.4; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; min-height:60vh; max-height:80vh; overflow-y:auto; }
+  #side { flex:1; display:flex; flex-direction:column; gap:12px; }
+  #chat { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; min-height:30vh; max-height:52vh; overflow-y:auto; }
+  form { display:flex; gap:8px; }
+  input[type=text] { flex:1; background:var(--panel); color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:10px 12px; font:inherit; }
+  button { background:var(--action); border:0; color:#081018; font-weight:700; border-radius:8px; padding:10px 16px; cursor:pointer; font:inherit; }
+  button:disabled { opacity:.5; }
+  .ev { margin:8px 0; padding:8px 10px; border-left:3px solid var(--line); border-radius:4px; background:#121826; }
+  .ev .tag { font-size:11px; letter-spacing:.08em; opacity:.85; margin-bottom:2px; }
+  .round { border-left-color:var(--round); } .round .tag{color:var(--round);}
+  .thought { border-left-color:var(--thought); color:var(--thought); font-style:italic; white-space:pre-wrap; }
+  .thought .tag{color:var(--thought);}
+  .action { border-left-color:var(--action); } .action .tag{color:var(--action);}
+  .action code { color:#bcd7f5; word-break:break-all; }
+  .observation { border-left-color:var(--observation); } .observation .tag{color:var(--observation);}
+  .observation pre { margin:4px 0 0; white-space:pre-wrap; word-break:break-all; color:#e8c9a0; font:inherit; max-height:14em; overflow:auto; }
+  .state-ERROR { color:#ff7b72; font-weight:700; }
+  .limit { border-left-color:#ff7b72; color:#ff7b72; }
+  .msg { margin:6px 0; } .msg.user { color:var(--action); } .msg.ai { color:var(--answer); white-space:pre-wrap; }
+  .hint { color:var(--thought); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ReAct Loop Viewer</h1>
+  <span class="sid" id="sid"></span>
+  <span class="hint">试试: 帮我看看客户 C001 的订单都到哪一步了，顺便告诉我现在几点</span>
+</header>
+<main>
+  <div id="loop"><div class="hint">循环轨迹会出现在这里：round_start → thought → action → observation → … → answer</div></div>
+  <div id="side">
+    <div id="chat"></div>
+    <form id="f">
+      <input type="text" id="q" placeholder="给 agent 发消息(同一会话自动带记忆)" autocomplete="off">
+      <button id="go">发送</button>
+    </form>
+  </div>
+</main>
+<script>
+// 每标签页一个会话; randomUUID 在局域网 http 非安全上下文不可用, 需 fallback
+let sessionId = sessionStorage.getItem("react-session");
+if (!sessionId) {
+  const rnd = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  sessionId = "web-" + rnd;
+  sessionStorage.setItem("react-session", sessionId);
+}
+document.getElementById("sid").textContent = "session: " + sessionId;
+const loop = document.getElementById("loop"), chat = document.getElementById("chat"), goBtn = document.getElementById("go");
+let thoughtEl=null, answerEl=null;
+
+function el(cls, tag, text){ const d=document.createElement("div"); d.className="ev "+cls;
+  if(tag){ const t=document.createElement("div"); t.className="tag"; t.textContent=tag; d.appendChild(t); }
+  if(text!=null){ const s=document.createElement("span"); s.textContent=text; d.appendChild(s); }
+  loop.appendChild(d); loop.scrollTop=loop.scrollHeight; return d; }
+
+function render(ev, data){
+  if(ev==="start"){ thoughtEl=answerEl=null; return; }
+  // 每轮新开 answer 气泡: 中间轮的工具前叙述不与最终回答混在一个泡里; result 全文会整体替换
+  if(ev==="round_start"){ thoughtEl=null; answerEl=null; el("round","⟳ 第 "+data.round+" 轮 · Thought(推理开始)"); return; }
+  if(ev==="thought"){ if(!thoughtEl) thoughtEl=el("thought","💭 Thought"); thoughtEl.appendChild(document.createTextNode(data.text||"")); loop.scrollTop=loop.scrollHeight; return; }
+  if(ev==="action"){ thoughtEl=null;
+    const d=el("action","🔧 Action · "+(data.type==="TOOL_CALL_START"?"调用中…":"调用 ")+"「"+data.toolName+"」");
+    if(data.toolArgs){ const c=document.createElement("code"); c.textContent=" "+data.toolArgs; d.appendChild(c);} return; }
+  if(ev==="observation"){ const d=el("observation");
+    const t=document.createElement("div"); t.className="tag";
+    t.textContent="👁 Observation · 「"+data.toolName+"」 ";
+    const b=document.createElement("b"); b.textContent=data.resultState;
+    if(data.resultState!=="SUCCESS") b.className="state-ERROR";
+    t.appendChild(b); d.appendChild(t);
+    const p=document.createElement("pre"); p.textContent=data.text; d.appendChild(p);
+    loop.scrollTop=loop.scrollHeight; return; }
+  if(ev==="answer"){ if(!answerEl){ const m=document.createElement("div"); m.className="msg ai"; m.textContent="🤖 "; chat.appendChild(m); answerEl=m; }
+    answerEl.appendChild(document.createTextNode(data.text||"")); chat.scrollTop=chat.scrollHeight; return; }
+  if(ev==="result"){ // 权威全文: 整体替换当前轮气泡(与增量流幂等, 也覆盖 returnDirect 重复发送的场景)
+    let b=answerEl; if(!b){ b=document.createElement("div"); b.className="msg ai"; chat.appendChild(b); }
+    b.textContent="🤖 "+(data.text||""); answerEl=null; return; }
+  if(ev==="limit"){ el("limit","⛔ "+data.text); return; }
+  if(ev==="error"){ el("limit","⚠ "+data.text); return; }  // 服务端 onErrorResume 兜底(文案已脱敏)
+  if(ev==="done"){ thoughtEl=answerEl=null; return; }
+}
+
+async function send(){
+  const q=document.getElementById("q").value.trim(); if(!q) return;
+  document.getElementById("q").value=""; goBtn.disabled=true;
+  const m=document.createElement("div"); m.className="msg user"; m.textContent="🧑 "+q; chat.appendChild(m);
+  loop.appendChild(Object.assign(document.createElement("div"),{className:"hint",textContent:"―― "+new Date().toLocaleTimeString()+" ――"}));
+  try{
+    const res=await fetch("/api/chat/stream",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId,message:q})});
+    if(!res.ok){ // 非 SSE 错误体(400/500 等)必须显式可见, 否则用户只看到输入框被清空
+      const t=await res.text().catch(()=>""); el("limit","HTTP "+res.status+": "+t.slice(0,300)); return; }
+    const reader=res.body.getReader(), dec=new TextDecoder(); let buf="";
+    while(true){ const {done,value}=await reader.read(); if(done) break;
+      buf+=dec.decode(value,{stream:true});
+      let i; while((i=buf.indexOf("\n\n"))>=0){ const chunk=buf.slice(0,i); buf=buf.slice(i+2);
+        let ev="message", data=null;
+        for(const line of chunk.split("\n")){
+          if(line.startsWith("event:")) ev=line.slice(6).trim();
+          else if(line.startsWith("data:")){ try{ data=JSON.parse(line.slice(5).trim()); }catch(e){ console.warn("sse parse skip:",line); } }
+        }
+        if(data) render(ev,data);
+      }
+    }
+  }catch(e){ el("limit","请求失败: "+e.message); }
+  finally{ goBtn.disabled=false; }
+}
+document.getElementById("f").addEventListener("submit",ev=>{ev.preventDefault();send();});
+</script>
+</body>
+</html>

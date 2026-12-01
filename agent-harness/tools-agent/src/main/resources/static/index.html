@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>tools-agent · MCP 权限控制</title>
+<style>
+  :root { --bg:#0f1420; --panel:#171e2e; --line:#232d44; --txt:#d7deeb; --dim:#8b95ad;
+          --allow:#5dd39e; --ask:#f0c04e; --deny:#ff7b72; --accent:#4da3ff; --hitl:#f0a34e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.6 "SF Mono",ui-monospace,Menlo,Consolas,monospace; background:var(--bg); color:var(--txt); }
+  header { padding:12px 20px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0; }
+  header .hint { color:var(--dim); font-size:12px; }
+  input, select, textarea, button { font:inherit; }
+  input[type=text], textarea, select { background:var(--panel); color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  button { background:var(--accent); border:0; color:#081018; font-weight:700; border-radius:8px; padding:8px 14px; cursor:pointer; }
+  button.secondary { background:#2a3a58; color:var(--txt); }
+  button.danger { background:var(--deny); color:#1a0808; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  main { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(320px,1fr); gap:16px; padding:16px 20px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .panel h2 { font-size:13px; margin:0 0 10px; color:var(--dim); letter-spacing:.06em; text-transform:uppercase; }
+  #chat-log { min-height:50vh; max-height:62vh; overflow-y:auto; }
+  .msg { margin:8px 0; white-space:pre-wrap; word-break:break-word; }
+  .msg.user { color:var(--accent); }
+  .msg.ai { color:var(--allow); }
+  .ev { margin:8px 0; padding:7px 10px; border-left:3px solid var(--line); border-radius:4px; background:#121826; }
+  .ev .tag { font-size:11px; letter-spacing:.06em; opacity:.9; margin-bottom:2px; }
+  .ev pre { margin:4px 0 0; white-space:pre-wrap; word-break:break-all; font:inherit; max-height:12em; overflow:auto; }
+  .thought { border-left-color:var(--dim); color:var(--dim); font-style:italic; }
+  .action { border-left-color:var(--accent); }
+  .observation { border-left-color:var(--hitl); }
+  .observation pre { color:#e8c9a0; }
+  .answer { border-left-color:var(--allow); }
+  .hitl { border-left-color:var(--ask); background:#221d12; }
+  .denied { border-left-color:var(--deny); color:var(--deny); }
+  .composer { display:flex; gap:8px; margin-top:12px; }
+  .composer input { flex:1; }
+  .presets { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .presets button { background:#243049; color:var(--txt); font-weight:500; padding:6px 10px; font-size:12px; }
+  #confirm-card { border:1px solid var(--ask); background:#221d12; border-radius:10px; padding:12px; margin-top:12px; }
+  #confirm-card[hidden] { display:none; }
+  #confirm-card .tool { margin:6px 0; padding:8px; background:#181410; border-radius:6px; }
+  #confirm-card code { color:#ffd89a; word-break:break-all; }
+  #confirm-card .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700; }
+  .pill.ALLOW { background:rgba(93,211,158,.16); color:var(--allow); }
+  .pill.ASK { background:rgba(240,192,78,.16); color:var(--ask); }
+  .pill.DENY { background:rgba(255,123,114,.16); color:var(--deny); }
+  .muted { color:var(--dim); font-size:12px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--dim); font-weight:500; }
+  #tool-catalog { max-height:34vh; overflow:auto; }
+  .lab { display:flex; flex-direction:column; gap:8px; }
+  .lab textarea { min-height:64px; resize:vertical; }
+  #lab-result { white-space:pre-wrap; font-size:12px; }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>tools-agent · MCP Tools 权限控制</h1>
+  <label class="muted">session <input type="text" id="session-id" value="demo-1" size="12"></label>
+  <button class="secondary" id="reset">重置演示</button>
+  <span class="hint">只读工具自动放行；写工具按规则 ASK/DENY/ALLOW</span>
+</header>
+<main>
+  <section class="panel">
+    <h2>对话</h2>
+    <div id="chat-log"><div class="muted">预设剧本：查订单 / 退款 / 删除 / 导出。写操作会触发审批。</div></div>
+    <div class="presets">
+      <button data-prompt="列出客户 C001 的订单">查订单（只读放行）</button>
+      <button data-prompt="给订单 SO-9001 退款，原因是重复下单">退款（ASK 审批）</button>
+      <button data-prompt="删除订单 SO-9002">删除（DENY 规则）</button>
+      <button data-prompt="导出所有已支付订单">导出（ALLOW 规则）</button>
+    </div>
+    <div id="confirm-card" hidden>
+      <h2 style="color:var(--ask)">需要人工审批</h2>
+      <div id="confirm-tool-calls"></div>
+      <div class="row">
+        <label><input type="checkbox" id="confirm-remember"> 记住：以后自动允许</label>
+        <input type="text" id="confirm-reason" placeholder="拒绝原因（可选）">
+      </div>
+      <div class="row">
+        <button id="confirm-approve">批准</button>
+        <button class="danger" id="confirm-reject">拒绝</button>
+      </div>
+      <div class="muted" id="confirm-note"></div>
+    </div>
+    <div class="composer">
+      <input type="text" id="message-input" placeholder="给 agent 发消息（同一 session 有记忆）" autocomplete="off">
+      <button id="send">发送</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>权限策略</h2>
+    <div class="row" style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
+      <label class="muted">模式</label>
+      <select id="mode-select">
+        <option value="DEFAULT">DEFAULT</option>
+        <option value="EXPLORE">EXPLORE</option>
+        <option value="ACCEPT_EDITS">ACCEPT_EDITS</option>
+        <option value="BYPASS">BYPASS</option>
+        <option value="DONT_ASK">DONT_ASK</option>
+      </select>
+    </div>
+    <h2>规则</h2>
+    <table id="rule-table"></table>
+    <h2 style="margin-top:14px">工具目录</h2>
+    <table id="tool-catalog"></table>
+    <h2 style="margin-top:14px">权限实验室</h2>
+    <div class="lab">
+      <select id="lab-tool"></select>
+      <textarea id="lab-input" placeholder='工具参数 JSON，例如 {"order_no":"SO-9001"}'>{}</textarea>
+      <div><button id="lab-check">求判定（不调用 LLM）</button></div>
+      <div id="lab-result" class="muted"></div>
+    </div>
+  </section>
+</main>
+<script src="/pending-state.js"></script>
+<script>
+const USER = "demo-user";
+const $ = id => document.getElementById(id);
+const chatLog = $("chat-log"), sendBtn = $("send"), messageInput = $("message-input");
+const confirmCard = $("confirm-card"), confirmCalls = $("confirm-tool-calls");
+let policy = null;
+let pending = false;
+
+function sessionId() { return $("session-id").value.trim() || "demo-1"; }
+
+function addEl(cls, tagText, text) {
+  const d = document.createElement("div");
+  d.className = "ev " + cls;
+  if (tagText) {
+    const t = document.createElement("div");
+    t.className = "tag";
+    t.textContent = tagText;
+    d.appendChild(t);
+  }
+  if (text != null) {
+    const s = document.createElement("div");
+    s.textContent = text;
+    d.appendChild(s);
+  }
+  chatLog.appendChild(d);
+  chatLog.scrollTop = chatLog.scrollHeight;
+  return d;
+}
+
+function addMsg(cls, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  d.textContent = text;
+  chatLog.appendChild(d);
+  chatLog.scrollTop = chatLog.scrollHeight;
+  return d;
+}
+
+function pill(behavior) {
+  const s = document.createElement("span");
+  s.className = "pill " + behavior;
+  s.textContent = behavior;
+  return s;
+}
+
+function setPending(value) {
+  pending = value;
+  sendBtn.disabled = value;
+  messageInput.disabled = value;
+}
+
+async function refreshPolicy() {
+  const res = await fetch("/api/policy?sessionId=" + encodeURIComponent(sessionId()));
+  if (!res.ok) return;
+  policy = await res.json();
+  $("mode-select").value = policy.mode;
+  renderRules();
+  renderTools();
+  if ((policy.pendingToolCalls || []).length > 0) {
+    showConfirm({ toolCalls: policy.pendingToolCalls, replyId: policy.pendingReplyId });
+  } else if (confirmCard.hidden) {
+    setPending(false);
+  }
+}
+
+function renderRules() {
+  const table = $("rule-table");
+  table.innerHTML = "";
+  const header = document.createElement("tr");
+  ["类型", "工具", "行为", "来源"].forEach(h => {
+    const th = document.createElement("th");
+    th.textContent = h;
+    header.appendChild(th);
+  });
+  table.appendChild(header);
+  const labels = { deny: "DENY", ask: "ASK", allow: "ALLOW" };
+  ["deny", "ask", "allow"].forEach(kind => {
+    const rules = (policy.rules && policy.rules[kind]) || {};
+    Object.keys(rules).forEach(tool => {
+      rules[tool].forEach(rule => {
+        const tr = document.createElement("tr");
+        const kindTd = document.createElement("td");
+        kindTd.appendChild(pill(labels[kind]));
+        const toolTd = document.createElement("td");
+        toolTd.textContent = tool;
+        const behTd = document.createElement("td");
+        behTd.textContent = rule.behavior;
+        const srcTd = document.createElement("td");
+        srcTd.className = "muted";
+        srcTd.textContent = rule.source;
+        tr.append(kindTd, toolTd, behTd, srcTd);
+        table.appendChild(tr);
+      });
+    });
+  });
+}
+
+function renderTools() {
+  const table = $("tool-catalog");
+  table.innerHTML = "";
+  const header = document.createElement("tr");
+  ["工具", "只读", "当前判定"].forEach(h => {
+    const th = document.createElement("th");
+    th.textContent = h;
+    header.appendChild(th);
+  });
+  table.appendChild(header);
+  const labTool = $("lab-tool");
+  const current = labTool.value;
+  labTool.innerHTML = "";
+  (policy.tools || []).forEach(tool => {
+    const tr = document.createElement("tr");
+    const nameTd = document.createElement("td");
+    nameTd.textContent = tool.name;
+    const roTd = document.createElement("td");
+    roTd.textContent = tool.readOnly ? "是" : "否";
+    const behTd = document.createElement("td");
+    behTd.appendChild(pill(tool.behavior));
+    tr.append(nameTd, roTd, behTd);
+    table.appendChild(tr);
+
+    const opt = document.createElement("option");
+    opt.value = tool.name;
+    opt.textContent = tool.name + " (" + tool.behavior + ")";
+    labTool.appendChild(opt);
+  });
+  if (current) labTool.value = current;
+}
+
+async function readSse(response, onEvent) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf("\n\n")) >= 0) {
+      const chunk = buf.slice(0, idx);
+      buf = buf.slice(idx + 2);
+      let event = "message", data = null;
+      for (const line of chunk.split("\n")) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        else if (line.startsWith("data:")) {
+          try { data = JSON.parse(line.slice(5).trim()); } catch (e) { console.warn("sse parse skip", line); }
+        }
+      }
+      if (data) onEvent(event, data);
+    }
+  }
+}
+
+function handleEvent(event, data) {
+  if (event === "start") { return; }
+  if (event === "round_start") { addEl("thought", "⟳ 第 " + data.round + " 轮"); return; }
+  if (event === "thought") { const d = addEl("thought", "💭 思考"); d.appendChild(document.createTextNode(data.data || "")); return; }
+  if (event === "action") {
+    const d = addEl("action", "🔧 行动 · " + (data.tool || ""));
+    if (data.type === "TOOL_CALL_END" && data.data) {
+      const pre = document.createElement("pre"); pre.textContent = data.data; d.appendChild(pre);
+    }
+    return;
+  }
+  if (event === "observation") {
+    const d = addEl("observation", "👁 观察 · " + (data.tool || "") + " · " + (data.state || ""));
+    const pre = document.createElement("pre"); pre.textContent = data.data || ""; d.appendChild(pre);
+    return;
+  }
+  if (event === "answer") { const d = addEl("answer", "🤖 回答"); d.appendChild(document.createTextNode(data.data || "")); return; }
+  if (event === "result") { addEl("answer", "🤖 最终回答", data.data || ""); return; }
+  if (event === "confirm_required") { showConfirm(data); return; }
+  if (event === "confirm_result") {
+    confirmCard.hidden = true;
+    setPending(PendingState.afterEvent(event, false));
+    addEl("hitl", "✅ 审批已提交");
+    refreshPolicy();
+    return;
+  }
+  if (event === "paused") { addEl("hitl", "⏸ 等待审批", data.data || ""); return; }
+  if (event === "all_tools_denied") { addEl("denied", "⛔ 本轮所有工具调用被拒绝", data.data || ""); refreshPolicy(); return; }
+  if (event === "limit") { addEl("denied", "⛔ 达到限制", data.data || ""); return; }
+  if (event === "error") {
+    addEl("denied", "⚠ 运行失败", data.data || "");
+    setPending(PendingState.afterEvent(event, !confirmCard.hidden));
+    return;
+  }
+  if (event === "done") {
+    setPending(PendingState.afterEvent(event, !confirmCard.hidden));
+    return;
+  }
+}
+
+function showConfirm(data) {
+  setPending(true);
+  confirmCard.hidden = false;
+  confirmCalls.innerHTML = "";
+  const calls = data.toolCalls || [];
+  const askTools = (policy && policy.rules && policy.rules.ask) || {};
+  let ruleDriven = false;
+  calls.forEach(call => {
+    if (askTools[call.name]) ruleDriven = true;
+    const box = document.createElement("div");
+    box.className = "tool";
+    const title = document.createElement("div");
+    title.textContent = "🔐 " + call.name;
+    const code = document.createElement("code");
+    code.textContent = JSON.stringify(call.input || {});
+    box.append(title, document.createElement("div"), code);
+    confirmCalls.appendChild(box);
+  });
+  const remember = $("confirm-remember");
+  remember.checked = false;
+  remember.disabled = ruleDriven;
+  $("confirm-note").textContent = ruleDriven
+      ? "该工具由策略 ASK 规则要求审批，记住不生效；要放开请改 application.yml。"
+      : "勾选「记住」会写入本 session 的 ALLOW 规则。";
+}
+
+async function sendMessage(text) {
+  if (!text || pending) return;
+  addMsg("user", "🧑 " + text);
+  setPending(true);
+  try {
+    const res = await fetch("/api/chat/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: sessionId(), message: text })
+    });
+    if (!res.ok) { addEl("denied", "HTTP " + res.status, await res.text()); setPending(false); return; }
+    await readSse(res, handleEvent);
+  } catch (e) {
+    addEl("denied", "请求失败", e.message);
+  } finally {
+    setPending(PendingState.afterStream(!confirmCard.hidden));
+    refreshPolicy();
+  }
+}
+
+async function confirm(approved) {
+  if (!pending) return;
+  const body = {
+    sessionId: sessionId(),
+    approved,
+    reason: $("confirm-reason").value,
+    remember: $("confirm-remember").checked && !$("confirm-remember").disabled
+  };
+  confirmCard.hidden = true;
+  try {
+    const res = await fetch("/api/chat/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) { addEl("denied", "HTTP " + res.status, await res.text()); setPending(false); return; }
+    await readSse(res, handleEvent);
+  } catch (e) {
+    addEl("denied", "审批失败", e.message);
+  } finally {
+    setPending(PendingState.afterStream(!confirmCard.hidden));
+    refreshPolicy();
+  }
+}
+
+$("send").addEventListener("click", () => {
+  const text = messageInput.value.trim();
+  if (!text) return;
+  messageInput.value = "";
+  sendMessage(text);
+});
+messageInput.addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); });
+
+document.querySelectorAll("[data-prompt]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    messageInput.value = btn.dataset.prompt;
+    messageInput.focus();
+  });
+});
+
+$("confirm-approve").addEventListener("click", () => confirm(true));
+$("confirm-reject").addEventListener("click", () => confirm(false));
+
+$("mode-select").addEventListener("change", async () => {
+  const res = await fetch("/api/policy/mode", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId: sessionId(), mode: $("mode-select").value })
+  });
+  if (!res.ok) {
+    addEl("denied", "切换模式失败", (await res.text()).slice(0, 300));
+  }
+  refreshPolicy();
+});
+
+$("reset").addEventListener("click", async () => {
+  const res = await fetch("/api/chat/reset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId: sessionId() })
+  });
+  if (res.ok) {
+    chatLog.innerHTML = "";
+    confirmCard.hidden = true;
+    setPending(false);
+    addEl("hitl", "↺ 已重置", "模式、规则、订单、导出文件已回到基线");
+    refreshPolicy();
+  } else {
+    addEl("denied", "重置失败", await res.text());
+  }
+});
+
+$("lab-check").addEventListener("click", async () => {
+  let input = {};
+  try { input = JSON.parse($("lab-input").value || "{}"); }
+  catch (e) { $("lab-result").textContent = "参数不是合法 JSON: " + e.message; return; }
+  const res = await fetch("/api/policy/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId: sessionId(), toolName: $("lab-tool").value, input })
+  });
+  if (!res.ok) { $("lab-result").textContent = "HTTP " + res.status + ": " + await res.text(); return; }
+  const r = await res.json();
+  $("lab-result").textContent =
+      r.tool + " -> " + r.behavior + "\nreadOnly=" + r.readOnly +
+      "\nreason=" + (r.decisionReason || "") + "\nmessage=" + (r.message || "");
+});
+
+$("session-id").addEventListener("change", refreshPolicy);
+refreshPolicy();
+</script>
+</body>
+</html>

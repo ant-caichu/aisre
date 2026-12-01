@@ -1,0 +1,70 @@
+server:
+  port: 8886
+  address: 127.0.0.1          # 固定 AgentCard 主机名；本演示仅本机访问
+
+spring:
+  application:
+    name: a2a-server-agent
+
+agentscope:
+  agent:
+    # 关闭 starter 默认 ReActAgent 装配；agent 由自定义 AgentRunner 每次请求新建
+    enabled: false
+  dashscope:
+    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    model-name: ${A2A_SERVER_MODEL:qwen-plus}
+    stream: true
+    enable-thinking: true
+  a2a:
+    server:
+      enabled: true
+      card:
+        name: order-specialist
+        description: 电商订单与物流专家
+        version: 0.1.0
+        # url 仅在同时设置 preferred-transport 时生效；否则由 JSON-RPC host/port 推导
+        preferred-transport: JSONRPC
+        url: http://127.0.0.1:8886
+        default-input-modes: [text]
+        default-output-modes: [text]
+        skills:
+          - id: order-query
+            name: 订单与物流查询
+            description: 根据客户号查询订单、运单与在途轨迹
+            tags: [order, logistics]
+            examples:
+              - 查一下客户 C001 的订单到哪了
+
+a2a-server:
+  name: order-specialist
+  description: 电商订单与物流专家
+  max-iters: 5                # 需在 A2A 服务端约 60s 的完成上限内跑完
+  sys-prompt: >
+    你是电商订单与物流专家。回答订单/物流问题必须先调用 find_orders，
+    涉及在途轨迹再调用 query_logistics。工具查不到就如实说明，不要编造。
+    信息足够后用中文一句话给出最终回答。
+
+a2a:
+  otel:
+    service-name: a2a-server-agent
+    console-enabled: ${A2A_OTEL_CONSOLE:true}
+
+# 把 order-specialist 的 AgentCard + JSON-RPC 端点注册到本地 Nacos 3。
+# A2A 走 Nacos gRPC（默认 9848）；仅 8848 可达还不够。
+a2a-registry:
+  nacos:
+    enabled: ${A2A_NACOS_ENABLED:true}
+    register-endpoint: ${A2A_NACOS_REGISTER_ENDPOINT:true}
+    set-as-latest: ${A2A_NACOS_SET_AS_LATEST:false}
+    server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+    namespace: ${NACOS_NAMESPACE:public}
+    username: ${NACOS_USERNAME:nacos}
+    # 本地 demo fallback（同 skill-agent 约定）；生产请只用 NACOS_PASSWORD
+    password: ${NACOS_PASSWORD:Nacosbcdbd6c99cc2d73cff2454509bf4516bDb9}
+
+logging:
+  level:
+    com.example.a2aserver: INFO
+    io.agentscope.core.a2a: INFO
+    io.agentscope.core.nacos.a2a: INFO
+    com.alibaba.nacos: WARN

@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>knowledge-graph-agent · 知识图谱推理</title>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #171e2e; --line: #232d44; --txt: #d7deeb; --dim: #8b95ad;
+    --accent: #4da3ff; --good: #5dd39e; --warn: #f0c04e; --bad: #ff7b72;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.6 "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+         background: var(--bg); color: var(--txt); }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--line); display: flex;
+           gap: 12px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0; }
+  header .hint { color: var(--dim); font-size: 12px; }
+  .pill { margin-left: auto; color: var(--dim); font-size: 11px;
+          border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+  main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr);
+         gap: 16px; padding: 16px 20px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+           padding: 14px; min-width: 0; }
+  .panel h2 { font-size: 12px; margin: 0 0 10px; color: var(--dim); letter-spacing: .06em;
+              text-transform: uppercase; }
+  #chat-log { min-height: 48vh; max-height: 60vh; overflow-y: auto; }
+  .msg { margin: 10px 0; }
+  .msg .role { font-size: 11px; color: var(--dim); margin-bottom: 3px; }
+  .msg.user .role { color: var(--accent); }
+  .msg.user .text { color: var(--accent); white-space: pre-wrap; word-break: break-word; }
+  .answer-text { color: var(--good); white-space: pre-wrap; word-break: break-word; }
+  .events { margin-top: 8px; }
+  .ev { margin: 6px 0; padding: 6px 9px; border-left: 3px solid var(--line);
+        border-radius: 4px; background: #121826; }
+  .ev .tag { font-size: 10px; letter-spacing: .06em; text-transform: uppercase;
+             color: var(--dim); }
+  .ev pre { margin: 2px 0 0; white-space: pre-wrap; word-break: break-word;
+            font: inherit; max-height: 10em; overflow: auto; }
+  .ev.thought { border-left-color: var(--dim); color: var(--dim); font-style: italic; }
+  .ev.action { border-left-color: var(--accent); }
+  .ev.observation { border-left-color: var(--warn); }
+  .ev.done { border-left-color: var(--good); color: var(--good); }
+  .ev.error { border-left-color: var(--bad); color: var(--bad); }
+  .citations { margin-top: 10px; }
+  .cite-label { font-size: 11px; color: var(--dim); margin-bottom: 4px; }
+  .cite { font-size: 12px; color: #b9c6de; padding: 3px 0; }
+  .composer { display: flex; gap: 8px; margin-top: 12px; }
+  input, select, button { font: inherit; }
+  input[type=text] { flex: 1; background: var(--bg); color: var(--txt);
+                     border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  select { background: var(--bg); color: var(--txt); border: 1px solid var(--line);
+           border-radius: 8px; padding: 8px; }
+  button { background: var(--accent); border: 0; color: #081018; font-weight: 700;
+           border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .presets button { background: #243049; color: var(--txt); font-weight: 500;
+                    padding: 6px 10px; font-size: 12px; }
+  .muted { color: var(--dim); font-size: 12px; }
+  #stats { font-size: 12px; color: var(--dim); margin-bottom: 8px; }
+  #seeds { font-size: 12px; color: var(--accent); margin-bottom: 8px; }
+  #graph-svg { width: 100%; height: 300px; background: #121826; border: 1px solid var(--line);
+               border-radius: 8px; }
+  #graph-svg svg { width: 100%; height: 100%; }
+  .edge-list { margin-top: 10px; max-height: 24vh; overflow: auto; }
+  .edge { border-left: 3px solid var(--accent); background: #121826; border-radius: 4px;
+          padding: 6px 8px; margin: 6px 0; font-size: 12px; }
+  .edge .triple { color: var(--txt); }
+  .edge .meta { color: var(--dim); font-size: 11px; margin-top: 2px; word-break: break-all; }
+  .path { font-size: 12px; color: #b9c6de; padding: 2px 0; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>knowledge-graph-agent</h1>
+  <span class="hint">实体/关系抽取 → 内存邻接表 → 1-2 跳子图 → HarnessAgent 推理</span>
+  <span class="pill" id="session-pill">session …</span>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>对话 / 推理过程</h2>
+    <div id="chat-log"></div>
+    <div class="composer">
+      <input id="question" type="text" placeholder="问一个平台规则问题，例如：保价丢件怎么赔？需要什么凭证？">
+      <select id="maxhops" title="max hops">
+        <option value="1">1 跳</option>
+        <option value="2" selected>2 跳</option>
+        <option value="3">3 跳</option>
+      </select>
+      <button id="send">发送</button>
+    </div>
+    <div class="presets">
+      <button data-q="保价丢件怎么赔？需要什么凭证？">保价丢件</button>
+      <button data-q="电子发票抬头写错了怎么重开？">发票重开</button>
+      <button data-q="配送超时怎么补偿？">配送超时</button>
+      <button data-q="哪些商品不支持七天无理由？">七天无理由</button>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <h2>图查询依据</h2>
+    <div id="stats" class="muted">加载中…</div>
+    <div id="seeds"></div>
+    <div id="graph-svg"></div>
+    <div id="paths" class="muted"></div>
+    <div id="edge-list" class="edge-list"></div>
+  </aside>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const state = { sessionId: null, busy: false, answerEl: null };
+
+  function newSessionId() {
+    if (window.crypto && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return 'web-' + Math.random().toString(36).slice(2, 12);
+  }
+
+  try {
+    state.sessionId = localStorage.getItem('kg-session') || newSessionId();
+    localStorage.setItem('kg-session', state.sessionId);
+  } catch (e) {
+    state.sessionId = newSessionId();
+  }
+  $('session-pill').textContent = 'session ' + state.sessionId;
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function svgEl(tag, attrs) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      node.setAttribute(key, String(value));
+    }
+    return node;
+  }
+
+  function appendMessage(role, text) {
+    const msg = el('div', 'msg ' + role);
+    msg.appendChild(el('div', 'role', role === 'user' ? '你' : 'agent'));
+    msg.appendChild(el('div', 'text', text));
+    $('chat-log').appendChild(msg);
+    $('chat-log').scrollTop = $('chat-log').scrollHeight;
+    return msg;
+  }
+
+  function appendEvent(container, type, text) {
+    if (!text) return;
+    const ev = el('div', 'ev ' + type);
+    ev.appendChild(el('div', 'tag', type));
+    ev.appendChild(el('pre', '', text));
+    container.appendChild(ev);
+    $('chat-log').scrollTop = $('chat-log').scrollHeight;
+  }
+
+  function renderGraph(graph) {
+    const nodes = graph.nodes || [];
+    const edges = graph.edges || [];
+    $('stats').textContent =
+      '节点 ' + nodes.length + ' · 关系 ' + edges.length +
+      ' · hops ' + graph.hops + (graph.truncated ? ' · 已截断' : '');
+    $('seeds').textContent =
+      graph.seedIds && graph.seedIds.length
+        ? '命中实体：' + graph.seedIds.join(' / ')
+        : '未匹配到种子实体（展示整图或空图）';
+    renderSvg(nodes, edges);
+    renderEdges(edges);
+    renderPaths(graph.paths || []);
+  }
+
+  function layout(nodes) {
+    const seeds = nodes.filter((node) => node.seed);
+    const others = nodes.filter((node) => !node.seed);
+    const centerX = 300;
+    const centerY = 175;
+    const positions = new Map();
+    const seedCount = Math.max(seeds.length, 1);
+    seeds.forEach((node, index) => {
+      const angle = (2 * Math.PI * index) / seedCount - Math.PI / 2;
+      positions.set(node.name, {
+        x: centerX + (seeds.length === 1 ? 0 : 70 * Math.cos(angle)),
+        y: centerY + (seeds.length === 1 ? 0 : 70 * Math.sin(angle))
+      });
+    });
+    const outer = Math.max(others.length, 1);
+    others.forEach((node, index) => {
+      const angle = (2 * Math.PI * index) / outer - Math.PI / 2;
+      positions.set(node.name, {
+        x: centerX + 155 * Math.cos(angle),
+        y: centerY + 140 * Math.sin(angle)
+      });
+    });
+    return positions;
+  }
+
+  function renderSvg(nodes, edges) {
+    const container = $('graph-svg');
+    container.replaceChildren();
+    if (!nodes.length) {
+      container.appendChild(el('div', 'muted', '未匹配到知识图谱实体。'));
+      return;
+    }
+    const svg = svgEl('svg', { viewBox: '0 0 600 360', xmlns: SVG_NS });
+    const defs = svgEl('defs');
+    const marker = svgEl('marker', {
+      id: 'arrow', viewBox: '0 0 10 10', refX: '9', refY: '5',
+      markerWidth: '6', markerHeight: '6', orient: 'auto-start-reverse'
+    });
+    marker.appendChild(svgEl('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: '#4da3ff' }));
+    defs.appendChild(marker);
+    svg.appendChild(defs);
+
+    const positions = layout(nodes);
+    for (const edge of edges) {
+      const from = positions.get(edge.subject);
+      const to = positions.get(edge.object);
+      if (!from || !to) continue;
+      const line = svgEl('line', {
+        x1: from.x, y1: from.y, x2: to.x, y2: to.y,
+        stroke: '#4da3ff', 'stroke-width': '1.5', 'marker-end': 'url(#arrow)'
+      });
+      const title = svgEl('title');
+      title.textContent = edge.subject + ' --' + edge.predicate + '--> ' + edge.object;
+      line.appendChild(title);
+      svg.appendChild(line);
+    }
+
+    for (const node of nodes) {
+      const position = positions.get(node.name);
+      if (!position) continue;
+      const circle = svgEl('circle', {
+        cx: position.x, cy: position.y, r: node.seed ? 20 : 16,
+        fill: node.seed ? '#1f4d80' : '#1a2438',
+        stroke: node.seed ? '#4da3ff' : '#2c3c5c', 'stroke-width': '2'
+      });
+      const title = svgEl('title');
+      title.textContent = node.name + ' (' + node.type + ')';
+      circle.appendChild(title);
+      svg.appendChild(circle);
+      const label = svgEl('text', {
+        x: position.x, y: position.y + 34, 'text-anchor': 'middle',
+        fill: node.seed ? '#9fcbff' : '#c7d3e6', 'font-size': '11'
+      });
+      label.textContent = node.name;
+      svg.appendChild(label);
+    }
+    container.appendChild(svg);
+  }
+
+  function renderEdges(edges) {
+    const list = $('edge-list');
+    list.replaceChildren();
+    if (!edges.length) {
+      list.appendChild(el('div', 'muted', '没有关系命中。'));
+      return;
+    }
+    edges.forEach((edge, index) => {
+      const item = el('div', 'edge');
+      item.appendChild(
+        el('div', 'triple',
+           '[' + (index + 1) + '] ' + edge.subject +
+           ' --' + edge.predicate + '--> ' + edge.object));
+      item.appendChild(el('div', 'meta', '证据：' + (edge.evidence || '')));
+      item.appendChild(el('div', 'meta', '来源：' + (edge.source || '')));
+      list.appendChild(item);
+    });
+  }
+
+  function renderPaths(paths) {
+    const box = $('paths');
+    box.replaceChildren();
+    if (!paths.length) return;
+    box.appendChild(el('div', 'muted', '路径：'));
+    for (const path of paths) {
+      box.appendChild(el('div', 'path', (path.nodes || []).join(' -> ')));
+    }
+  }
+
+  function renderCitations(container, citations) {
+    container.replaceChildren();
+    if (!citations || !citations.length) return;
+    container.appendChild(el('div', 'cite-label', '图引用'));
+    for (const citation of citations) {
+      container.appendChild(
+        el('div', 'cite',
+           '[' + citation.index + '] ' + citation.subject +
+           ' --' + citation.predicate + '--> ' + citation.object +
+           ' · ' + (citation.source || '')));
+    }
+  }
+
+  function handleSse(raw, events, citations) {
+    let event = 'message';
+    const dataLines = [];
+    for (const line of raw.split('\n')) {
+      if (line.startsWith('event:')) {
+        event = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+    if (!dataLines.length) return;
+    let data;
+    try {
+      data = JSON.parse(dataLines.join('\n'));
+    } catch (e) {
+      return;
+    }
+    switch (event) {
+      case 'graph':
+        renderGraph(data);
+        break;
+      case 'start':
+        if (data.sessionId) {
+          state.sessionId = data.sessionId;
+          $('session-pill').textContent = 'session ' + data.sessionId;
+        }
+        break;
+      case 'thought':
+        appendEvent(events, 'thought', data.delta || '');
+        break;
+      case 'action':
+        appendEvent(events, 'action', '调用工具 ' + (data.tool || ''));
+        break;
+      case 'observation':
+        appendEvent(events, 'observation',
+          (data.tool || '') + ' → ' + (data.state || ''));
+        break;
+      case 'answer':
+        if (state.answerEl) state.answerEl.textContent += data.delta || '';
+        break;
+      case 'result':
+        if (state.answerEl) state.answerEl.textContent = data.answer || state.answerEl.textContent;
+        renderCitations(citations, data.citations || []);
+        break;
+      case 'done':
+        appendEvent(events, 'done', '推理完成');
+        break;
+      case 'error':
+        appendEvent(events, 'error', data.message || '未知错误');
+        break;
+      default:
+        break;
+    }
+  }
+
+  async function send() {
+    const question = $('question').value.trim();
+    if (!question || state.busy) return;
+    state.busy = true;
+    $('send').disabled = true;
+    $('question').value = '';
+    $('graph-svg').replaceChildren();
+    $('edge-list').replaceChildren();
+    $('paths').replaceChildren();
+
+    appendMessage('user', question);
+    const assistant = appendMessage('assistant', '');
+    state.answerEl = el('div', 'answer-text', '');
+    assistant.querySelector('.text').replaceWith(state.answerEl);
+    const events = el('div', 'events');
+    assistant.appendChild(events);
+    const citations = el('div', 'citations');
+    assistant.appendChild(citations);
+
+    try {
+      const response = await fetch('/api/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: state.sessionId,
+          userId: 'browser',
+          message: question,
+          maxHops: Number($('maxhops').value)
+        })
+      });
+      if (!response.ok) {
+        throw new Error('HTTP ' + response.status);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let boundary;
+        while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+          const raw = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          handleSse(raw, events, citations);
+        }
+      }
+    } catch (error) {
+      appendEvent(events, 'error', String(error && error.message ? error.message : error));
+    } finally {
+      state.busy = false;
+      $('send').disabled = false;
+    }
+  }
+
+  function loadGraph() {
+    fetch('/api/graph')
+      .then((response) => response.json())
+      .then((data) => {
+        const stats = data.stats || {};
+        $('stats').textContent =
+          '全图 ' + (stats.entityCount || 0) + ' 实体 / ' +
+          (stats.relationCount || 0) + ' 关系';
+        renderGraph(data.graph || { nodes: [], edges: [], paths: [], seedIds: [] });
+      })
+      .catch((error) => {
+        $('stats').textContent = '加载失败: ' + error;
+      });
+  }
+
+  $('send').addEventListener('click', send);
+  $('question').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') send();
+  });
+  document.querySelectorAll('.presets button').forEach((button) => {
+    button.addEventListener('click', () => {
+      $('question').value = button.dataset.q;
+      send();
+    });
+  });
+
+  loadGraph();
+</script>
+</body>
+</html>
