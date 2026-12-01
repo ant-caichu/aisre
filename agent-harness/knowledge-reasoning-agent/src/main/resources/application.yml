@@ -9,8 +9,8 @@ spring:
 
 agentscope:
   dashscope:
-    # key 只从环境变量注入; not-configured 只是启动占位, 不会发往任何服务
-    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    # key 只从环境变量注入；未设置时启动失败
+    api-key: ${DASHSCOPE_API_KEY}
     model-name: ${KNOWLEDGE_MODEL:qwen-plus}
     stream: true
     enable-thinking: true

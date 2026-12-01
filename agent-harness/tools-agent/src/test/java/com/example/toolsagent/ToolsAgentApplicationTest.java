@@ -33,6 +33,7 @@ class ToolsAgentApplicationTest {
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry registry) {
+        registry.add("agentscope.dashscope.api-key", () -> "test-key");
         registry.add("tools-agent.mcp.server-port", () -> 0);
         registry.add("tools-agent.state-dir", () -> TMP.resolve("state").toString());
         registry.add("tools-agent.order-store-file", () -> TMP.resolve("orders.json").toString());

@@ -88,8 +88,14 @@ curl -s --max-time 150 -X POST http://127.0.0.1:8887/api/chat \
 
 ### 密钥覆盖
 
-仓库 `application.yml` 自带本地 demo fallback，不配任何变量也能启动。
-需要换 key 时：
+`DASHSCOPE_API_KEY` 不再内置 fallback，必须通过环境变量注入，未设置时服务启动失败。
+宿主机直接运行时先 export：
+
+```bash
+export DASHSCOPE_API_KEY=sk-xxx
+```
+
+Docker Compose 部署时：
 
 ```bash
 cp .env.example .env
@@ -97,8 +103,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-> 镜像内同样带 `application.yml` 的 fallback 密钥，
-> **不要把这些本地演示镜像推到公共 registry**。
+> 密钥只在运行期注入，不要提交 `.env`，也不要把含密钥的镜像推到公共 registry。
 
 ### 可选：走 Nacos 发现
 

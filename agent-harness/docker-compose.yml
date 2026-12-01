@@ -32,7 +32,7 @@ services:
       # 容器内注册的 JSON-RPC 端点地址（Nacos 模式生效）。
       NACOS_A2A_AGENT_JSONRPC_HOST: a2a-server-agent
       NACOS_A2A_AGENT_JSONRPC_PORT: "8886"
-    # DASHSCOPE_API_KEY / NACOS_PASSWORD 等密钥放 .env（可选，不存在也不报错）。
+    # DASHSCOPE_API_KEY / NACOS_PASSWORD 等密钥放 .env；缺少 DASHSCOPE_API_KEY 时服务启动失败。
     env_file:
       - path: .env
         required: false

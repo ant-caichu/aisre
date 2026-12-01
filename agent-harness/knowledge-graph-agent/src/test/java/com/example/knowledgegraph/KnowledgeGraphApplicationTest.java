@@ -31,6 +31,7 @@ class KnowledgeGraphApplicationTest {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
+        registry.add("agentscope.dashscope.api-key", () -> "test-key");
         registry.add("knowledge-graph.extraction-mode", () -> "rule");
         registry.add(
                 "knowledge-graph.graph-cache-file",
