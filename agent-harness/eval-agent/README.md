@@ -25,7 +25,7 @@ AgentScope Java 2.0.4 内核自带 `io.agentscope.core.tracing.OtelTracingMiddle
 ## 快速开始
 
 前置：本机 otel-collector 暴露 4318，且 pipeline 已把数据写入 Elasticsearch；
-模型 key 由 `DASHSCOPE_API_KEY` 环境变量优先、缺省回退 `application.yml` 的本地联调值。
+模型 key 必须通过 `DASHSCOPE_API_KEY` 环境变量注入，未设置时启动失败。
 
 ```bash
 mvn -pl eval-agent spring-boot:run
@@ -58,7 +58,7 @@ eval:
 - `EVAL_OTEL_ENABLED=false`：不创建 OTLP exporter；控制台 span 仍可工作。
 - `EVAL_OTEL_CONSOLE=false`：不注册控制台 span processor。
 - collector 不可达：OTLP 导出失败只打 ERROR，HTTP 对话本身不受影响。
-- 缺 `DASHSCOPE_API_KEY`：启动时 warn，发消息时会由模型 SDK 报鉴权错误。
+- 缺 `DASHSCOPE_API_KEY`：启动失败（Spring 无法解析占位符）。
 
 ## 控制台 Span
 

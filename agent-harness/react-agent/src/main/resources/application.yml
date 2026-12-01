@@ -7,8 +7,8 @@ spring:
 
 agentscope:
   dashscope:
-    # key 只从环境变量注入, 严禁写死在这里或提交到仓库
-    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    # key 只从环境变量注入, 未设置时启动失败; 严禁写死在这里或提交到仓库
+    api-key: ${DASHSCOPE_API_KEY}
     model-name: qwen-plus
     stream: true
     # 开启后 qwen 返回真实思维链, SSE 里以 thought 事件呈现; 若思考流与工具调用冲突(官方 issue #1607 同类), 置 false 降级

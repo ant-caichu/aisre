@@ -16,8 +16,7 @@ mvn -q -pl tools-agent -am -DskipTests package
 java -jar tools-agent/target/tools-agent-0.1.0-SNAPSHOT.jar
 ```
 
-打开 <http://127.0.0.1:8890/>。需要真实对话时设置 `DASHSCOPE_API_KEY`；
-不设置时沿用 yml 里的本地 fallback key，页面、工具目录、权限实验室仍可用，聊天可能以 SSE `error` 结束。
+打开 <http://127.0.0.1:8890/>。`DASHSCOPE_API_KEY` 必须通过环境变量提供，未设置时启动失败：
 
 端口/文件：
 
@@ -161,5 +160,5 @@ src/main/java/com/example/toolsagent/
   `McpTool.checkPermissions` 返回 ALLOW，所以不会被误伤。
 - **in-flight 切模式不生效**：`setPermissionMode` 只影响下一次调用。
 - **重置必须是完整重置**：只清对话会残留模式/记住的规则，导致剧本不可复现。
-- **空白 API key 会启动失败**：这是 DashScope starter 的既有行为；“无 key 可用”指环境变量未设置、走 yml fallback。
+- **API key 必须注入**：`DASHSCOPE_API_KEY` 只从环境变量读取，未设置时启动失败。
 - **demo 无鉴权**：只监听回环地址，不要对公网开放。

@@ -137,7 +137,7 @@ spring:
     name: tools-agent
 agentscope:
   dashscope:
-    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    api-key: ${DASHSCOPE_API_KEY}
     model-name: qwen-plus
     stream: true
     enable-thinking: true

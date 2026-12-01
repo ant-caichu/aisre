@@ -11,7 +11,7 @@ agentscope:
     # 关闭 starter 默认 ReActAgent 装配；agent 由自定义 AgentRunner 每次请求新建
     enabled: false
   dashscope:
-    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    api-key: ${DASHSCOPE_API_KEY}
     model-name: ${A2A_SERVER_MODEL:qwen-plus}
     stream: true
     enable-thinking: true

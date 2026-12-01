@@ -7,8 +7,8 @@ spring:
 
 agentscope:
   dashscope:
-    # key 只从环境变量注入；与仓库其它 demo 一样保留本地 fallback，便于开箱启动
-    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    # key 只从环境变量注入；未设置时启动失败
+    api-key: ${DASHSCOPE_API_KEY}
     model-name: ${SANDBOX_AGENT_MODEL:qwen-plus}
     stream: true
     # 想看到真实思维链就保持 true；qwen 的 thinking 与工具调用冲突时置 false 降级

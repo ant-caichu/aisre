@@ -7,9 +7,9 @@ spring:
 
 agentscope:
   dashscope:
-    # 与 react-agent 不同, 本模块强制走环境变量注入(不写默认值): 演示"执行有副作用的工具前先人工批准",
+    # key 只从环境变量注入, 未设置时启动失败: 演示"执行有副作用的工具前先人工批准",
     # 配置面本身也应遵循最小泄漏原则
-    api-key: ${DASHSCOPE_API_KEY:sk-ws-H.YIEYEIE.i6Ps.MEUCIQDFPE1Vy77ShEmaVWBCBD0XNh7OWnfAgicHiAKKXrhXSwIgLWAQaNdThuNv-tQN3kW2YNXAGMmsxYYGG5FuGfWKgdc}
+    api-key: ${DASHSCOPE_API_KEY}
     model-name: qwen-plus
     stream: true
     enable-thinking: true
